@@ -8,6 +8,8 @@ import {
   createCorsHeaders,
 } from '@/lib/security';
 import { getAutomationSpec } from '@/lib/agent-automation';
+import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logging';
 
 export async function GET(request: NextRequest) {
   try {
@@ -20,11 +22,11 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only renters can search rental inventory', 'FORBIDDEN');
     }
 
+    const renterId = authResult.payload.userId as string;
     const { searchParams } = new URL(request.url);
     const minBudgetRaw = sanitizeInput(searchParams.get('minBudget') || '15000');
     const maxBudgetRaw = sanitizeInput(searchParams.get('maxBudget') || '40000');
     const areaRaw = sanitizeInput(searchParams.get('area') || '');
-    const savedPreferences = searchParams.get('savedPreferences') === 'true';
 
     const minBudget = Number(minBudgetRaw);
     const maxBudget = Number(maxBudgetRaw);
@@ -38,43 +40,53 @@ export async function GET(request: NextRequest) {
     }
 
     const area = typeof areaRaw === 'string' && areaRaw.trim().length > 0 ? areaRaw.trim() : null;
+
+    // Query available properties from database
+    const query: Record<string, unknown> = {
+      lease: { none: {} }, // No active leases
+    };
+
+    const listings = await prisma.listing.findMany({
+      where: {
+        currentPrice: { gte: minBudget, lte: maxBudget },
+        ...(area ? { area } : {}),
+      },
+      include: { agent: { select: { name: true, rating: true } } },
+      take: 20,
+    });
+
     const automationSpec = getAutomationSpec('renter');
 
     const rentals = {
-      results: [
-        { id: '1', title: '2-Bed Apartment, Ruaka', rent: 20000, beds: 2, baths: 1, area: 'Ruaka', score: 85, landlord: 'John K.', rating: 4.8, utilities: true, furnished: true },
-        { id: '2', title: 'Studio, Kileleshwa', rent: 15000, beds: 0, baths: 1, area: 'Kileleshwa', score: 87, landlord: 'Sarah M.', rating: 4.9, utilities: true, furnished: false },
-        { id: '3', title: '3-Bed House, Karen', rent: 35000, beds: 3, baths: 2, area: 'Karen', score: 89, landlord: 'Michael O.', rating: 4.7, utilities: false, furnished: false },
-      ],
+      results: listings.map((l) => ({
+        id: l.id,
+        title: l.title,
+        rent: l.currentPrice,
+        area: l.area,
+        agent: {
+          name: l.agent?.name || 'N/A',
+          rating: l.agent?.rating || 4.0,
+        },
+        description: l.description || '',
+      })),
       filters: {
         minBudget,
         maxBudget,
         area,
       },
-      totalResults: 3,
+      totalResults: listings.length,
       automation: {
         priority: automationSpec.priority,
-        recommendationEngineTriggered: savedPreferences,
-        dailyTopMatches:
-          savedPreferences
-            ? [
-                {
-                  listingId: '1',
-                  reason: 'Matches saved budget and preferred area',
-                },
-                {
-                  listingId: '2',
-                  reason: 'Matches affordability and utilities preference',
-                },
-              ]
-            : [],
+        searchPerformed: true,
+        resultsCount: listings.length,
       },
-      renterId: authResult.payload.userId,
+      renterId,
     };
 
+    logger.info('Rental search completed', { renterId, resultCount: listings.length });
     return createSuccessResponse(rentals);
   } catch (error) {
-    console.error('Error searching rentals:', error);
+    logger.error('Error searching rentals:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }

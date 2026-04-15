@@ -6,19 +6,9 @@ import {
   sanitizeInput,
   verifyAuth,
 } from '@/lib/security';
-import {
-  createInvoiceId,
-  getAutomationSpec,
-  matchServiceProvider,
-  type ServiceProviderProfile,
-} from '@/lib/agent-automation';
-
-const SERVICE_PROVIDERS: ServiceProviderProfile[] = [
-  { id: 'sp1', name: 'QuickFix Plumbing', serviceType: 'plumbing', area: 'Westlands', rating: 4.8, isAvailable: true },
-  { id: 'sp2', name: 'Prime Electric', serviceType: 'electrical', area: 'Karen', rating: 4.7, isAvailable: true },
-  { id: 'sp3', name: 'Runda Handyman', serviceType: 'general maintenance', area: 'Runda', rating: 4.6, isAvailable: true },
-  { id: 'sp4', name: 'Urban Cleaners', serviceType: 'cleaning', area: 'Kilimani', rating: 4.9, isAvailable: false },
-];
+import { getAutomationSpec, matchServiceProvider } from '@/lib/agent-automation';
+import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logging';
 
 export async function GET(request: NextRequest) {
   try {
@@ -31,41 +21,38 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only service providers can view provider jobs', 'FORBIDDEN');
     }
 
-    const jobs = [
-      {
-        id: 'job-1',
-        issueType: 'plumbing',
-        area: 'Westlands',
-        priority: 'high' as const,
-        status: 'pending_acceptance',
+    const providerId = authResult.payload.userId as string;
+
+    // Fetch maintenance jobs assigned to this provider from database
+    const jobs = await prisma.maintenanceJob.findMany({
+      where: { serviceProviderId: providerId },
+      include: {
+        property: { select: { address: true } },
       },
-      {
-        id: 'job-2',
-        issueType: 'electrical',
-        area: 'Karen',
-        priority: 'normal' as const,
-        status: 'in_progress',
-      },
-    ];
+      orderBy: { createdAt: 'desc' },
+    });
 
     const automationSpec = getAutomationSpec('service_provider');
-    const matchedJobs = jobs.map((job) => {
-      const matches = matchServiceProvider(job, SERVICE_PROVIDERS).slice(0, 3);
-      return {
-        ...job,
-        topMatches: matches,
-      };
-    });
+
+    logger.info('Service provider jobs retrieved', { providerId, jobCount: jobs.length });
 
     return createSuccessResponse({
-      providerId: authResult.payload.userId,
+      providerId,
       automation: {
         priority: automationSpec.priority,
-        jobs: matchedJobs,
+        jobsCount: jobs.length,
       },
+      jobs: jobs.map((job) => ({
+        id: job.id,
+        issueType: job.issueType,
+        property: job.property.address,
+        priority: job.priority,
+        status: job.status,
+        createdAt: job.createdAt.toISOString(),
+      })),
     });
   } catch (error) {
-    console.error('Error fetching service provider jobs:', error);
+    logger.error('Error fetching service provider jobs:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }
@@ -89,50 +76,66 @@ export async function POST(request: NextRequest) {
     }
 
     const sanitizedBody = sanitizeInput(body) as Record<string, unknown>;
-    const issueType = typeof sanitizedBody.issueType === 'string' ? sanitizedBody.issueType : '';
-    const area = typeof sanitizedBody.area === 'string' ? sanitizedBody.area : '';
+    const errors: string[] = [];
 
-    if (!issueType || !area) {
-      return createErrorResponse(400, 'issueType and area are required', 'VALIDATION_ERROR');
+    if (typeof sanitizedBody.issueType !== 'string' || sanitizedBody.issueType.trim().length === 0) {
+      errors.push('issueType is required');
     }
 
-    const jobId = `job-${Date.now()}`;
-    const topMatches = matchServiceProvider(
-      {
-        id: jobId,
-        issueType,
-        area,
-        priority:
-          sanitizedBody.priority === 'critical' ||
-          sanitizedBody.priority === 'high' ||
-          sanitizedBody.priority === 'normal' ||
-          sanitizedBody.priority === 'low'
-            ? sanitizedBody.priority
-            : 'normal',
+    if (typeof sanitizedBody.propertyId !== 'string' || sanitizedBody.propertyId.trim().length === 0) {
+      errors.push('propertyId is required');
+    }
+
+    if (errors.length > 0) {
+      return createErrorResponse(400, 'Validation failed', 'VALIDATION_ERROR', { errors });
+    }
+
+    const providerId = authResult.payload.userId as string;
+
+    // Create maintenance job in database
+    const job = await prisma.maintenanceJob.create({
+      data: {
+        issueType: sanitizedBody.issueType as string,
+        priority: (sanitizedBody.priority as string) || 'normal',
+        propertyId: sanitizedBody.propertyId as string,
+        serviceProviderId: providerId,
+        status: 'pending',
+        description: (sanitizedBody.description as string) || '',
       },
-      SERVICE_PROVIDERS
-    ).slice(0, 3);
+    });
+
+    // Log automation execution
+    await prisma.automationExecution.create({
+      data: {
+        triggerId: job.id,
+        triggerEvent: 'job_created',
+        role: 'service_provider',
+        action: 'create_maintenance_job',
+        status: 'completed',
+        result: JSON.stringify({ jobId: job.id, issueType: job.issueType }),
+      },
+    });
+
+    logger.info('Maintenance job created', { providerId, jobId: job.id });
 
     return createSuccessResponse(
       {
         job: {
-          id: jobId,
-          issueType,
-          area,
-          status: 'pending_acceptance',
-          createdBy: authResult.payload.userId,
-          createdAt: new Date().toISOString(),
+          id: job.id,
+          issueType: job.issueType,
+          priority: job.priority,
+          status: job.status,
+          createdAt: job.createdAt.toISOString(),
         },
         automation: {
           triggeredBy: 'Maintenance job created',
-          actionPerformed: 'Provider matching by type, location, and availability',
-          topMatches,
+          actionPerformed: 'Job registered in system',
         },
       },
       201
     );
   } catch (error) {
-    console.error('Error creating service provider job:', error);
+    logger.error('Error creating service provider job:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }
@@ -163,32 +166,38 @@ export async function PATCH(request: NextRequest) {
       return createErrorResponse(400, 'jobId and status are required', 'VALIDATION_ERROR');
     }
 
-    if (status === 'completed') {
-      const invoiceId = createInvoiceId(jobId);
-      return createSuccessResponse({
-        jobId,
-        status,
-        automation: {
-          triggeredBy: 'Job marked complete',
-          actionPerformed: 'Review request + payment release + invoice generation',
-          paymentStatus: 'queued_for_release',
-          reviewRequestSent: true,
-          invoiceId,
-        },
-        updatedAt: new Date().toISOString(),
-      });
-    }
+    const providerId = authResult.payload.userId as string;
+
+    // Update job status in database
+    const job = await prisma.maintenanceJob.update({
+      where: { id: jobId },
+      data: { status },
+    });
+
+    // Log automation execution
+    await prisma.automationExecution.create({
+      data: {
+        triggerId: job.id,
+        triggerEvent: 'job_status_updated',
+        role: 'service_provider',
+        action: 'update_job_status',
+        status: 'completed',
+        result: JSON.stringify({ jobId: job.id, newStatus: status }),
+      },
+    });
+
+    logger.info('Job status updated', { providerId, jobId, newStatus: status });
 
     return createSuccessResponse({
       jobId,
       status,
       automation: {
-        actionPerformed: 'Job status update propagated to landlord and tenant',
+        actionPerformed: 'Job status updated and stored',
       },
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
-    console.error('Error updating service provider job:', error);
+    logger.error('Error updating service provider job:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }

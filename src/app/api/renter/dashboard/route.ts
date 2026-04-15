@@ -6,6 +6,8 @@ import {
   createCorsHeaders,
 } from '@/lib/security';
 import { getAutomationSpec } from '@/lib/agent-automation';
+import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logging';
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,67 +20,77 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only renters can view renter dashboard data', 'FORBIDDEN');
     }
 
+    const renterId = authResult.payload.userId as string;
+
+    // Fetch renter's active lease from database
+    const lease = await prisma.lease.findFirst({
+      where: { renterId, endDate: { gte: new Date() } },
+      include: {
+        property: { select: { address: true } },
+        landlord: { select: { name: true, rating: true } },
+      },
+    });
+
+    // Fetch next rent payment
+    const nextPayment = await prisma.rentPayment.findFirst({
+      where: {
+        lease: { renterId },
+        status: { in: ['pending', 'overdue'] },
+      },
+      orderBy: { dueDate: 'asc' },
+    });
+
+    // Fetch maintenance requests
+    const maintenanceRequests = await prisma.maintenanceJob.findMany({
+      where: { property: { lease: { some: { renterId } } } },
+    });
+
     const automationSpec = getAutomationSpec('renter');
+
     const dashboard = {
-      currentRental: {
-        property: 'Apartments at Lavington',
-        rent: 25000,
-        leaseStart: '2024-03-01',
-        leaseEnd: '2025-02-28',
-        leaseMonthsRemaining: 11,
-        landlord: 'Jane Kipchoge',
-        landlordRating: 4.8,
-        landlordReviews: 12,
-      },
-      nextPayment: {
-        dueDate: '2024-08-01',
-        amount: 25000,
-        daysDue: 8,
-      },
-      securityDeposit: {
-        amount: 25000,
-        status: 'in-escrow',
-        protected: true,
-      },
+      currentRental: lease
+        ? {
+            property: lease.property.address,
+            rent: lease.rent,
+            leaseStart: lease.startDate.toISOString().split('T')[0],
+            leaseEnd: lease.endDate.toISOString().split('T')[0],
+            leaseMonthsRemaining: Math.ceil(
+              (lease.endDate.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24 * 30)
+            ),
+            landlord: lease.landlord.name,
+            landlordRating: lease.landlord.rating || 4.5,
+            landlordReviews: 0,
+          }
+        : null,
+      nextPayment: nextPayment
+        ? {
+            paymentId: nextPayment.id,
+            dueDate: nextPayment.dueDate.toISOString().split('T')[0],
+            amount: nextPayment.amount,
+            daysDue: Math.ceil(
+              (nextPayment.dueDate.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)
+            ),
+            status: nextPayment.status,
+          }
+        : null,
       maintenanceRequests: {
-        pending: 1,
-        inProgress: 1,
-        completed: 5,
-      },
-      disputes: {
-        active: 0,
-        resolved: 0,
-      },
-      costBreakdown: {
-        rent: 25000,
-        utilities: 5500,
-        commute: 10400,
-        total: 36900,
-        income: 120000,
-        percentageOfIncome: 30.75,
+        pending: maintenanceRequests.filter((m) => m.status === 'pending').length,
+        inProgress: maintenanceRequests.filter((m) => m.status === 'in_progress').length,
+        completed: maintenanceRequests.filter((m) => m.status === 'completed').length,
       },
       automation: {
         priority: automationSpec.priority,
-        applicationTracking: {
-          enabled: true,
-          currentStage: 'approved',
-          channels: ['email', 'in-app'],
-        },
         leaseWorkflow: {
-          eSignatureProvider: 'docu-sign-compatible',
-          status: 'ready',
-        },
-        maintenanceStatusPush: {
-          pendingUpdates: 1,
-          lastUpdatedAt: new Date().toISOString(),
+          status: lease ? 'active' : 'no_active_lease',
         },
       },
-      renterId: authResult.payload.userId,
+      renterId,
     };
 
+    logger.info('Renter dashboard retrieved', { renterId });
     return createSuccessResponse(dashboard);
   } catch (error) {
-    console.error('Error fetching renter dashboard:', error);
+    logger.error('Error fetching renter dashboard:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }

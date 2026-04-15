@@ -8,6 +8,8 @@ import {
   createCorsHeaders,
 } from '@/lib/security';
 import { detectComplianceGaps, getAutomationSpec } from '@/lib/agent-automation';
+import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logging';
 
 export async function GET(request: NextRequest) {
   try {
@@ -20,43 +22,10 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only landlords can view screening data', 'FORBIDDEN');
     }
 
-    const automationSpec = getAutomationSpec('landlord');
-    const screeningData = {
-      applications: [
-        {
-          id: '1',
-          applicant: 'Robert Kimani',
-          property: 'Ruaka Studio',
-          income: 80000,
-          m_pesa_score: 0.92,
-          tribunal_clear: true,
-          overall_score: 0.92,
-          status: 'approved',
-        },
-        {
-          id: '2',
-          applicant: 'Mary Wanjiru',
-          property: '2-Bed Apartment',
-          income: 120000,
-          m_pesa_score: 0.88,
-          tribunal_clear: true,
-          overall_score: 0.88,
-          status: 'pending',
-        },
-      ],
-      automation: {
-        priority: automationSpec.priority,
-        checks: ['document-compliance', 'affordability', 'tribunal-history'],
-      },
-      landlordId: authResult.payload.userId,
-    };
+    const landlordId = authResult.payload.userId as string;
 
-    return createSuccessResponse(screeningData);
-  } catch (error) {
-    console.error('Error fetching screening data:', error);
-    return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
-  }
-}
+    // Fetch applications from database
+    const applications = await prisma.application.findMany({\n      where: {\n        property: {\n          landlordId,\n        },\n      },\n      include: {\n        renter: { select: { name: true } },\n        property: { select: { address: true } },\n      },\n    });\n\n    const automationSpec = getAutomationSpec('landlord');\n\n    const screeningData = {\n      applications: applications.map((app) => ({\n        id: app.id,\n        applicant: app.renter.name,\n        property: app.property.address,\n        income: app.income,\n        m_pesa_score: app.creditScore || 0.0,\n        tribunal_clear: !app.hasDisputes,\n        overall_score: app.creditScore && !app.hasDisputes ? app.creditScore : 0.6,\n        status: app.status,\n      })),\n      automation: {\n        priority: automationSpec.priority,\n        checks: ['document-compliance', 'affordability', 'tribunal-history'],\n        totalApplications: applications.length,\n        pendingCount: applications.filter((a) => a.status === 'pending').length,\n      },\n      landlordId,\n    };\n\n    logger.info('Screening data retrieved', { landlordId, appCount: applications.length });\n    return createSuccessResponse(screeningData);\n  } catch (error) {\n    logger.error('Error fetching screening data:', error);\n    return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');\n  }\n}
 
 export async function POST(request: NextRequest) {
   try {

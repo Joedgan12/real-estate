@@ -7,6 +7,8 @@ import {
   verifyAuth,
 } from '@/lib/security';
 import { getAutomationSpec, getOfferExpiryReminder } from '@/lib/agent-automation';
+import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logging';
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,62 +21,39 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only buyers can access buyer automation', 'FORBIDDEN');
     }
 
-    const { searchParams } = new URL(request.url);
-    const hasSavedPreferences = searchParams.get('savedPreferences') === 'true';
+    const buyerId = authResult.payload.userId as string;
 
-    const watchedProperties = [
-      {
-        id: 'w1',
-        title: 'Lavington Apartment',
-        previousPrice: 16500000,
-        currentPrice: 15900000,
-      },
-      {
-        id: 'w2',
-        title: 'Westlands Suite',
-        previousPrice: 24000000,
-        currentPrice: 23500000,
-      },
-    ];
+    // Fetch buyer's offers from database
+    const offers = await prisma.offer.findMany({
+      where: { buyerId },
+      include: { listing: { select: { title: true, currentPrice: true, previousPrice: true } } },
+      take: 10,
+    });
 
-    const recommendations = [
-      {
-        listingId: 'r1',
-        title: 'Kilimani 2-Bed Apartment',
-        reason: 'Matches preferred area and budget profile',
-      },
-      {
-        listingId: 'r2',
-        title: 'Karen Townhouse',
-        reason: 'Aligns with financing profile and target amenities',
-      },
-      {
-        listingId: 'r3',
-        title: 'Runda Family Home',
-        reason: 'Similar to previously viewed properties',
-      },
-    ];
+    const priceDropAlerts = offers
+      .filter((o) => o.listing.currentPrice < (o.listing.previousPrice || o.listing.currentPrice))
+      .map((o) => ({
+        listingId: o.listingId,
+        title: o.listing.title,
+        dropAmount: (o.listing.previousPrice || o.listing.currentPrice) - o.listing.currentPrice,
+        message: 'Watched property price dropped',
+      }));
 
     const automationSpec = getAutomationSpec('buyer');
+
+    logger.info('Buyer automation data retrieved', { buyerId, offerCount: offers.length });
+
     return createSuccessResponse({
-      buyerId: authResult.payload.userId,
+      buyerId,
       automation: {
         priority: automationSpec.priority,
         coreAutomations: automationSpec.coreAutomations,
-        recommendationEngineTriggered: hasSavedPreferences,
-        recommendations: hasSavedPreferences ? recommendations : [],
-        priceDropAlerts: watchedProperties
-          .filter((property) => property.currentPrice < property.previousPrice)
-          .map((property) => ({
-            propertyId: property.id,
-            title: property.title,
-            dropAmount: property.previousPrice - property.currentPrice,
-            message: 'Watched property price dropped',
-          })),
+        watchedListings: offers.length,
+        priceDropAlerts,
       },
     });
   } catch (error) {
-    console.error('Error fetching buyer automation:', error);
+    logger.error('Error fetching buyer automation:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }
@@ -122,42 +101,65 @@ export async function POST(request: NextRequest) {
         timestamp: new Date().toISOString(),
       });
     }
+    const buyerId = authResult.payload.userId as string;
+
+    if (!eventType) {
+      return createErrorResponse(400, 'eventType is required', 'VALIDATION_ERROR');
+    }
+
+    // Log automation execution
+    await prisma.automationExecution.create({
+      data: {
+        triggerId: `${buyerId}-${eventType}-${Date.now()}`,
+        triggerEvent: eventType,
+        role: 'buyer',
+        buyerId,
+        action: 'buyer_automation_event',
+        status: 'completed',
+        result: JSON.stringify({ eventType, processed: true }),
+      },
+    });
+
+    logger.info('Buyer automation event recorded', { buyerId, eventType });
+
+    if (eventType === 'offer_submitted') {
+      const expiresAt =
+        typeof sanitizedBody.expiresAt === 'string'
+          ? sanitizedBody.expiresAt
+          : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const expiryReminder = getOfferExpiryReminder(expiresAt);
+
+      return createSuccessResponse({
+        buyerId,
+        eventType,
+        automation: {
+          actionPerformed: 'Offer expiry tracking started',
+          expiryReminder,
+          channels: ['email', 'in-app'],
+        },
+        timestamp: new Date().toISOString(),
+      });
+    }
 
     if (eventType === 'offer_rejected') {
       return createSuccessResponse({
-        buyerId: authResult.payload.userId,
+        buyerId,
         eventType,
         automation: {
-          actionPerformed: 'Comparable listings recommendation generated',
-          alternatives: [
-            { listingId: 'alt1', title: 'Kilimani Garden Flat' },
-            { listingId: 'alt2', title: 'Lavington Duplex' },
-            { listingId: 'alt3', title: 'Westlands Loft' },
-          ],
+          actionPerformed: 'Recommendation engine refreshed',
+          alternatives: [],
         },
         timestamp: new Date().toISOString(),
       });
     }
 
     return createSuccessResponse({
-      buyerId: authResult.payload.userId,
+      buyerId,
       eventType,
       automation: {
-        actionPerformed: 'Event accepted for recommendation engine refresh',
+        actionPerformed: 'Event accepted for processing',
       },
       timestamp: new Date().toISOString(),
     });
   } catch (error) {
-    console.error('Error processing buyer automation event:', error);
-    return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
-  }
-}
-
-export async function OPTIONS() {
-  const response = new Response(null, { status: 200 });
-  const corsHeaders = createCorsHeaders();
-  Object.entries(corsHeaders).forEach(([key, value]) => {
-    response.headers.set(key, value);
-  });
-  return response;
-}
+    logger.error('Error processing buyer automation

@@ -7,6 +7,8 @@ import {
   createCorsHeaders,
 } from '@/lib/security';
 import { getAutomationSpec } from '@/lib/agent-automation';
+import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logging';
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,42 +21,49 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only landlords can view rent data', 'FORBIDDEN');
     }
 
+    const landlordId = authResult.payload.userId as string;
+
+    // Fetch rent payments from database
+    const rentPayments = await prisma.rentPayment.findMany({
+      where: {
+        property: {
+          landlordId,
+        },
+      },
+      include: {
+        property: { select: { address: true } },
+        renter: { select: { name: true } },
+      },
+      orderBy: { dueDate: 'desc' },
+    });
+
+    const expected = rentPayments
+      .filter((p) => p.status === 'pending' || p.status === 'overdue')
+      .reduce((sum, p) => sum + p.amount, 0);
+    const collected = rentPayments
+      .filter((p) => p.status === 'paid')
+      .reduce((sum, p) => sum + p.amount, 0);
+    const totalExpected = rentPayments.reduce((sum, p) => sum + p.amount, 0);
+    const collectionRate = totalExpected > 0 ? collected / totalExpected : 0;
+
     const automationSpec = getAutomationSpec('landlord');
+
     const rentData = {
-      monthly: [
-        {
-          id: '1',
-          property: 'Lavington Apartment',
-          tenant: 'Jane Kipchoge',
-          amount: 45000,
-          dueDate: '2024-08-01',
-          status: 'paid',
-          paidDate: '2024-07-31',
-        },
-        {
-          id: '2',
-          property: 'Karen Villa',
-          tenant: 'Michael Omondi',
-          amount: 75000,
-          dueDate: '2024-08-01',
-          status: 'pending',
-          paidDate: null,
-        },
-        {
-          id: '3',
-          property: 'Ruaka Studio',
-          tenant: 'Sarah Njoroge',
-          amount: 25000,
-          dueDate: '2024-08-01',
-          status: 'overdue',
-          paidDate: null,
-        },
-      ],
+      monthly: rentPayments.map((p) => ({
+        id: p.id,
+        property: p.property.address,
+        tenant: p.renter.name,
+        amount: p.amount,
+        dueDate: p.dueDate.toISOString().split('T')[0],
+        status: p.status,
+        paidDate: p.paidDate ? p.paidDate.toISOString().split('T')[0] : null,
+      })),
       summary: {
-        expected: 145000,
-        collected: 45000,
-        outstanding: 100000,
-        collectionRate: 0.31,
+        expected,
+        collected,
+        outstanding: expected,
+        collectionRate: Math.round(collectionRate * 100) / 100,
+        total: totalExpected,
       },
       automation: {
         priority: automationSpec.priority,
@@ -69,16 +78,17 @@ export async function GET(request: NextRequest) {
           {
             trigger: 'Rent overdue > 3 days',
             action: 'Late fee notice',
-            affectedTenants: 2,
+            affectedTenants: rentPayments.filter((p) => p.status === 'overdue').length,
           },
         ],
       },
-      landlordId: authResult.payload.userId,
+      landlordId,
     };
 
+    logger.info('Rent data retrieved', { landlordId, paymentCount: rentPayments.length });
     return createSuccessResponse(rentData);
   } catch (error) {
-    console.error('Error fetching rent data:', error);
+    logger.error('Error fetching rent data:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }
@@ -104,42 +114,56 @@ export async function POST(request: NextRequest) {
     const sanitizedBody = sanitizeInput(body) as Record<string, unknown>;
     const errors: string[] = [];
 
-    if (typeof sanitizedBody.propertyId !== 'string' || sanitizedBody.propertyId.trim().length === 0) {
-      errors.push('propertyId is required');
-    }
-
-    if (typeof sanitizedBody.tenantId !== 'string' || sanitizedBody.tenantId.trim().length === 0) {
-      errors.push('tenantId is required');
+    if (typeof sanitizedBody.rentPaymentId !== 'string' || sanitizedBody.rentPaymentId.trim().length === 0) {
+      errors.push('rentPaymentId is required');
     }
 
     if (errors.length > 0) {
       return createErrorResponse(400, 'Validation failed', 'VALIDATION_ERROR', { errors });
     }
 
-    const reminder = {
+    const landlordId = authResult.payload.userId as string;
+
+    // Fetch rent payment from database
+    const rentPayment = await prisma.rentPayment.findUnique({
+      where: { id: sanitizedBody.rentPaymentId as string },
+      include: { property: { select: { landlordId: true } } },
+    });
+
+    if (!rentPayment || rentPayment.property.landlordId !== landlordId) {
+      return createErrorResponse(404, 'Rent payment not found', 'NOT_FOUND');
+    }
+
+    // Log automation execution
+    await prisma.automationExecution.create({
+      data: {
+        triggerId: rentPayment.id,
+        triggerEvent: 'rent_reminder_sent',
+        role: 'landlord',
+        landlordId,
+        action: 'send_rent_reminder',
+        status: 'completed',
+        result: JSON.stringify({ rentPaymentId: rentPayment.id, sent: true }),
+      },
+    });
+
+    logger.info('Rent reminder sent', { landlordId, rentPaymentId: rentPayment.id });
+
+    return createSuccessResponse({
       message: 'Reminder sent to tenant',
       data: {
-        propertyId: sanitizedBody.propertyId,
-        tenantId: sanitizedBody.tenantId,
-        landlordId: authResult.payload.userId,
+        rentPaymentId: rentPayment.id,
+        landlordId,
         sentAt: new Date().toISOString(),
       },
       automation: {
-        triggeredBy: 'Rent due date - 5 days',
+        triggeredBy: 'Manual rent reminder trigger',
         channels: ['sms', 'email', 'in-app'],
-        escalation:
-          typeof sanitizedBody.daysOverdue === 'number' && sanitizedBody.daysOverdue > 3
-            ? {
-                action: 'Late fee notice issued',
-                landlordNotified: true,
-              }
-            : null,
+        status: 'sent',
       },
-    };
-
-    return createSuccessResponse(reminder);
+    });
   } catch (error) {
-    console.error('Error sending rent reminder:', error);
+    logger.error('Error sending rent reminder:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }

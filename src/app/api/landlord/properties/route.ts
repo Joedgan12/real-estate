@@ -8,6 +8,8 @@ import {
   createCorsHeaders,
 } from '@/lib/security';
 import { buildLeaseRenewalSchedule, getAutomationSpec } from '@/lib/agent-automation';
+import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logging';
 
 export async function GET(request: NextRequest) {
   try {
@@ -20,32 +22,59 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only landlords can view properties', 'FORBIDDEN');
     }
 
+    const landlordId = authResult.payload.userId as string;
+
+    // Fetch properties from database with lease information
+    const properties = await prisma.property.findMany({
+      where: { landlordId },
+      include: {
+        lease: {
+          select: {
+            id: true,
+            rent: true,
+            endDate: true,
+            renter: { select: { name: true } },
+          },
+        },
+      },
+    });
+
+    const occupiedCount = properties.filter((p) => p.lease && p.lease.length > 0).length;
+    const totalValue = properties.reduce((sum, p) => sum + p.value, 0);
+    const monthlyRent = properties
+      .filter((p) => p.lease && p.lease.length > 0)
+      .reduce((sum, p) => sum + (p.lease[0]?.rent || 0), 0);
+
     const automationSpec = getAutomationSpec('landlord');
-    const properties = {
-      list: [
-        { id: '1', name: 'Lavington Apartment', rent: 45000, tenant: 'Jane Kipchoge', status: 'occupied', value: 16500000 },
-        { id: '2', name: 'Karen Villa', rent: 75000, tenant: 'Michael Omondi', status: 'occupied', value: 24000000 },
-        { id: '3', name: 'Ruaka Studio', rent: 25000, tenant: 'Sarah Njoroge', status: 'occupied', value: 8000000 },
-        { id: '4', name: 'Kileleshwa Commercial', rent: 30000, tenant: 'ABC Corporation', status: 'vacant', value: 12000000 },
-      ],
+
+    const propertyList = {
+      list: properties.map((p) => ({
+        id: p.id,
+        name: p.address,
+        rent: p.lease?.[0]?.rent || 0,
+        tenant: p.lease?.[0]?.renter?.name || 'Vacant',
+        status: p.lease && p.lease.length > 0 ? 'occupied' : 'vacant',
+        value: p.value,
+      })),
       summary: {
-        totalProperties: 5,
-        occupiedProperties: 4,
-        vacantProperties: 1,
-        totalPortfolioValue: 85000000,
-        monthlyRent: 185000,
+        totalProperties: properties.length,
+        occupiedProperties: occupiedCount,
+        vacantProperties: properties.length - occupiedCount,
+        totalPortfolioValue: totalValue,
+        monthlyRent,
       },
       automation: {
         priority: automationSpec.priority,
         renewalCadenceDays: [90, 60, 30],
-        nextMonthlyReportAt: new Date().toISOString(),
+        nextMonthlyReportAt: new Date(new Date().setDate(1)).toISOString(),
       },
-      landlordId: authResult.payload.userId,
+      landlordId,
     };
 
-    return createSuccessResponse(properties);
+    logger.info('Properties retrieved', { landlordId, count: properties.length });
+    return createSuccessResponse(propertyList);
   } catch (error) {
-    console.error('Error fetching landlord properties:', error);
+    logger.error('Error fetching landlord properties:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }
@@ -71,15 +100,11 @@ export async function POST(request: NextRequest) {
     const sanitizedBody = sanitizeInput(body) as Record<string, unknown>;
     const errors: string[] = [];
 
-    if (typeof sanitizedBody.name !== 'string' || sanitizedBody.name.trim().length < 2) {
-      errors.push('Property name must be at least 2 characters');
+    if (typeof sanitizedBody.address !== 'string' || sanitizedBody.address.trim().length < 3) {
+      errors.push('Property address must be at least 3 characters');
     }
 
-    if (!validatePrice(sanitizedBody.rent)) {
-      errors.push('Rent must be a valid amount greater than 0');
-    }
-
-    if (sanitizedBody.value !== undefined && !validatePrice(sanitizedBody.value)) {
+    if (!validatePrice(sanitizedBody.value)) {
       errors.push('Property value must be a valid amount greater than 0');
     }
 
@@ -87,28 +112,54 @@ export async function POST(request: NextRequest) {
       return createErrorResponse(400, 'Validation failed', 'VALIDATION_ERROR', { errors });
     }
 
-    const newProperty = {
-      property: {
-        id: `prop-${Date.now()}`,
-        ...sanitizedBody,
-        landlordId: authResult.payload.userId,
-        createdAt: new Date().toISOString(),
+    const landlordId = authResult.payload.userId as string;
+
+    // Create property in database
+    const newProperty = await prisma.property.create({
+      data: {
+        address: sanitizedBody.address as string,
+        value: Number(sanitizedBody.value),
+        landlordId,
       },
-      automation: {
-        leaseRenewalSchedule:
-          typeof sanitizedBody.leaseEnd === 'string'
-            ? buildLeaseRenewalSchedule(sanitizedBody.leaseEnd)
-            : [],
-        monthlyReporting: {
-          enabled: true,
-          runAt: 'month_end',
+    });
+
+    // Log automation execution
+    await prisma.automationExecution.create({
+      data: {
+        triggerId: newProperty.id,
+        triggerEvent: 'property_created',
+        role: 'landlord',
+        landlordId,
+        action: 'property_registration',
+        status: 'completed',
+        result: JSON.stringify({ propertyId: newProperty.id, address: newProperty.address }),
+      },
+    });
+
+    logger.info('Property created', { landlordId, propertyId: newProperty.id });
+
+    return createSuccessResponse(
+      {
+        property: {
+          id: newProperty.id,
+          address: newProperty.address,
+          value: newProperty.value,
+          landlordId,
+          createdAt: newProperty.createdAt.toISOString(),
+        },
+        automation: {
+          triggered: true,
+          action: 'Property registration completed',
+          monthlyReporting: {
+            enabled: true,
+            runAt: 'month_end',
+          },
         },
       },
-    };
-
-    return createSuccessResponse(newProperty, 201);
+      201
+    );
   } catch (error) {
-    console.error('Error creating landlord property:', error);
+    logger.error('Error creating landlord property:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }

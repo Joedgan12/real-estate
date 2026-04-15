@@ -6,6 +6,8 @@ import {
   createCorsHeaders,
 } from '@/lib/security';
 import { getAutomationSpec } from '@/lib/agent-automation';
+import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logging';
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,61 +20,72 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only landlords can view portfolio data', 'FORBIDDEN');
     }
 
+    const landlordId = authResult.payload.userId as string;
+
+    // Fetch properties from database
+    const properties = await prisma.property.findMany({
+      where: { landlordId },
+      include: {
+        lease: {
+          select: {
+            rent: true,
+            renter: { select: { name: true } },
+          },
+        },
+      },
+    });
+
+    // Fetch rent payments to calculate collected amounts
+    const rentPayments = await prisma.rentPayment.findMany({
+      where: {
+        property: {
+          landlordId,
+        },
+      },
+    });
+
+    const totalExpected = properties.reduce((sum, p) => sum + (p.lease?.[0]?.rent || 0), 0);
+    const totalCollected = rentPayments
+      .filter((p) => p.status === 'paid')
+      .reduce((sum, p) => sum + p.amount, 0);
+    const portfolioValue = properties.reduce((sum, p) => sum + p.value, 0);
+    const occupiedProperties = properties.filter((p) => p.lease && p.lease.length > 0).length;
+    const vacancyRate = properties.length > 0 ? (properties.length - occupiedProperties) / properties.length : 0;
+
     const automationSpec = getAutomationSpec('landlord');
 
     const portfolio = {
-      properties: [
-        {
-          id: '1',
-          name: 'Lavington Apartment',
-          tenant: 'Jane Kipchoge',
-          rent: 45000,
-          status: 'paid',
-          daysOverdue: 0,
-        },
-        {
-          id: '2',
-          name: 'Karen Villa',
-          tenant: 'Michael Omondi',
-          rent: 75000,
-          status: 'pending',
-          daysOverdue: 5,
-        },
-        {
-          id: '3',
-          name: 'Ruaka Studio',
-          tenant: 'Sarah Njoroge',
-          rent: 25000,
-          status: 'overdue',
-          daysOverdue: 10,
-        },
-      ],
+      properties: properties.map((p) => ({
+        id: p.id,
+        name: p.address,
+        tenant: p.lease?.[0]?.renter?.name || 'N/A',
+        rent: p.lease?.[0]?.rent || 0,
+        status: p.lease && p.lease.length > 0 ? 'occupied' : 'vacant',
+        value: p.value,
+      })),
       stats: {
-        totalExpected: 185000,
-        totalCollected: 155000,
-        portfolioValue: 85000000,
-        vacancyRate: 0.2,
+        totalExpected,
+        totalCollected,
+        portfolioValue,
+        vacancyRate: Math.round(vacancyRate * 100) / 100,
+        totalProperties: properties.length,
+        occupiedProperties,
       },
       automation: {
         priority: automationSpec.priority,
         coreAutomations: automationSpec.coreAutomations,
         monthEndReport: {
-          nextRunAt: new Date().toISOString(),
+          nextRunAt: new Date(new Date().setDate(1)).toISOString(),
           channel: 'email',
         },
-        complianceAlerts: [
-          {
-            propertyId: '2',
-            message: 'Insurance certificate expires in 14 days',
-          },
-        ],
       },
-      landlordId: authResult.payload.userId,
+      landlordId,
     };
 
+    logger.info('Portfolio retrieved', { landlordId, propertyCount: properties.length });
     return createSuccessResponse(portfolio);
   } catch (error) {
-    console.error('Error fetching landlord portfolio:', error);
+    logger.error('Error fetching landlord portfolio:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }
@@ -85,3 +98,4 @@ export async function OPTIONS() {
   });
   return response;
 }
+

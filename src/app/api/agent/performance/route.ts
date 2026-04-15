@@ -6,6 +6,7 @@ import {
   sanitizeInput,
   createCorsHeaders,
 } from '@/lib/security';
+import { getAutomationSpec } from '@/lib/agent-automation';
 
 interface PerformanceMetrics {
   period: 'week' | 'month' | 'quarter';
@@ -72,7 +73,20 @@ export async function GET(request: NextRequest) {
   };
 
     const metrics = metricsDatabase[period as string] || metricsDatabase.month;
-    return createSuccessResponse(metrics);
+    const automationSpec = getAutomationSpec('agent');
+
+    return createSuccessResponse({
+      ...metrics,
+      automation: {
+        priority: automationSpec.priority,
+        outcomes: automationSpec.outcomes,
+        trackedKpis: {
+          leadResponseTargetMinutes: 5,
+          manualAdminReductionRange: '60-70%',
+          commissionErrorRateTarget: '0%',
+        },
+      },
+    });
   } catch (error) {
     console.error('Error fetching performance metrics:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
@@ -108,6 +122,10 @@ export async function POST(request: NextRequest) {
         ...sanitizedBody,
         agentId: authResult.payload?.userId,
         timestamp: new Date().toISOString(),
+      },
+      automation: {
+        actionPerformed: 'Performance trend ingested for auto-coaching insights',
+        suggestedFocus: 'Prioritize stalled deals and hot leads in next 24 hours',
       },
     };
 

@@ -7,6 +7,7 @@ import {
   validatePrice,
   createCorsHeaders,
 } from '@/lib/security';
+import { buildLeaseRenewalSchedule, getAutomationSpec } from '@/lib/agent-automation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,6 +20,7 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only landlords can view properties', 'FORBIDDEN');
     }
 
+    const automationSpec = getAutomationSpec('landlord');
     const properties = {
       list: [
         { id: '1', name: 'Lavington Apartment', rent: 45000, tenant: 'Jane Kipchoge', status: 'occupied', value: 16500000 },
@@ -32,6 +34,11 @@ export async function GET(request: NextRequest) {
         vacantProperties: 1,
         totalPortfolioValue: 85000000,
         monthlyRent: 185000,
+      },
+      automation: {
+        priority: automationSpec.priority,
+        renewalCadenceDays: [90, 60, 30],
+        nextMonthlyReportAt: new Date().toISOString(),
       },
       landlordId: authResult.payload.userId,
     };
@@ -86,6 +93,16 @@ export async function POST(request: NextRequest) {
         ...sanitizedBody,
         landlordId: authResult.payload.userId,
         createdAt: new Date().toISOString(),
+      },
+      automation: {
+        leaseRenewalSchedule:
+          typeof sanitizedBody.leaseEnd === 'string'
+            ? buildLeaseRenewalSchedule(sanitizedBody.leaseEnd)
+            : [],
+        monthlyReporting: {
+          enabled: true,
+          runAt: 'month_end',
+        },
       },
     };
 

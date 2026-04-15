@@ -7,6 +7,7 @@ import {
   validatePrice,
   createCorsHeaders,
 } from '@/lib/security';
+import { getAutomationSpec } from '@/lib/agent-automation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,6 +20,7 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only renters can view payment data', 'FORBIDDEN');
     }
 
+    const automationSpec = getAutomationSpec('renter');
     const payments = {
       nextDue: {
         dueDate: '2024-08-01',
@@ -39,6 +41,15 @@ export async function GET(request: NextRequest) {
         totalPaid: 75000,
         totalDue: 25000,
         status: 'current',
+      },
+      automation: {
+        priority: automationSpec.priority,
+        reminderCadence: [
+          {
+            trigger: 'Rent due in 5 days',
+            channels: ['sms', 'email', 'in-app'],
+          },
+        ],
       },
       renterId: authResult.payload.userId,
     };
@@ -92,6 +103,10 @@ export async function POST(request: NextRequest) {
         timestamp: new Date().toISOString(),
         status: 'processing',
         receipt: `RCP-${new Date().toISOString()}`,
+      },
+      automation: {
+        actionPerformed: 'Payment workflow started',
+        nextReminderAt: new Date(Date.now() + 25 * 24 * 60 * 60 * 1000).toISOString(),
       },
     };
 

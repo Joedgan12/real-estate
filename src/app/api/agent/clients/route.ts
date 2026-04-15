@@ -8,6 +8,7 @@ import {
   validatePhone,
   createCorsHeaders,
 } from '@/lib/security';
+import { calculateLeadScore, classifyLead, getAutomationSpec } from '@/lib/agent-automation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -21,6 +22,8 @@ export async function GET(request: NextRequest) {
     if (authResult.payload?.userType !== 'agent') {
       return createErrorResponse(403, 'Only agents can view clients', 'FORBIDDEN');
     }
+
+    const automationSpec = getAutomationSpec('agent');
 
     const clients = {
       total: 342,
@@ -61,6 +64,15 @@ export async function GET(request: NextRequest) {
           interestedIn: ['Apartments'],
         },
       ],
+      automation: {
+        priority: automationSpec.priority,
+        leadSlaMinutes: 5,
+        activeLeadQueues: {
+          hot: 18,
+          warm: 37,
+          cold: 34,
+        },
+      },
     };
 
     return createSuccessResponse(clients);
@@ -112,6 +124,10 @@ export async function POST(request: NextRequest) {
       return createErrorResponse(400, 'Validation failed', 'VALIDATION_ERROR', { errors });
     }
 
+    const leadScore = calculateLeadScore(sanitizedBody);
+    const leadClass = classifyLead(leadScore);
+    const nextActionBy = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+
     const newClient = {
       success: true,
       client: {
@@ -120,6 +136,17 @@ export async function POST(request: NextRequest) {
         agentId: authResult.payload?.userId,
         createdAt: new Date().toISOString(),
         status: 'active',
+      },
+      automation: {
+        triggeredBy: 'New property inquiry',
+        leadScore,
+        leadClass,
+        actionPerformed: 'Lead scored and routed to active queue',
+        output: {
+          queue: `${leadClass}_lead_queue`,
+          followUpTarget: nextActionBy,
+          channels: ['in-app', 'email'],
+        },
       },
     };
 

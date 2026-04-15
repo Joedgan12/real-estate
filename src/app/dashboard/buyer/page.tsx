@@ -42,6 +42,13 @@ export default function BuyerDashboardPage() {
     },
   ];
 
+  const automationHighlights = [
+    'Saved preferences trigger daily top-match recommendations',
+    'Watched listings generate instant price-drop alerts',
+    'Offer expiry reminders send 24 hours before deadlines',
+    'Rejected offers automatically return similar alternatives',
+  ];
+
   return (
     <main className="min-h-screen pt-20 bg-surface">
       <div className="max-w-7xl mx-auto px-8 py-12">
@@ -116,6 +123,21 @@ export default function BuyerDashboardPage() {
 
           {/* Sidebar */}
           <div className="space-y-8">
+            <div className="bg-surface-container rounded-3xl p-6 border border-primary/20">
+              <div className="flex items-center gap-2 mb-4">
+                <span className="material-symbols-outlined text-primary">auto_awesome</span>
+                <h3 className="text-lg font-headline text-on-surface">Automation Center</h3>
+              </div>
+              <ul className="space-y-2 text-sm text-on-surface-variant">
+                {automationHighlights.map((item) => (
+                  <li key={item} className="flex gap-2">
+                    <span className="material-symbols-outlined text-sm text-primary flex-shrink-0">check_circle</span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
             {/* Saved Properties */}
             <div className="bg-surface-container rounded-3xl p-6">
               <h3 className="text-lg font-headline text-on-surface mb-4">Saved Properties</h3>

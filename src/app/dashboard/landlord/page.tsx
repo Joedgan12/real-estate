@@ -54,6 +54,13 @@ export default function LandlordDashboardPage() {
     },
   ];
 
+  const automationHighlights = [
+    'Rent reminders trigger automatically 5 days before due date',
+    'Overdue rent beyond 3 days escalates with late-fee notices',
+    'Maintenance requests auto-route to best-matched providers',
+    'Lease renewals run on a 90/60/30-day reminder cadence',
+  ];
+
   return (
     <main className="min-h-screen pt-20 bg-surface">
       <div className="max-w-7xl mx-auto px-8 py-12">
@@ -171,6 +178,21 @@ export default function LandlordDashboardPage() {
 
           {/* Sidebar */}
           <div className="space-y-8">
+            <div className="bg-surface-container rounded-3xl p-6 border border-primary/20">
+              <div className="flex items-center gap-2 mb-4">
+                <span className="material-symbols-outlined text-primary">auto_awesome</span>
+                <h3 className="text-lg font-headline text-on-surface">Automation Center</h3>
+              </div>
+              <ul className="space-y-2 text-sm text-on-surface-variant">
+                {automationHighlights.map((item) => (
+                  <li key={item} className="flex gap-2">
+                    <span className="material-symbols-outlined text-sm text-primary flex-shrink-0">check_circle</span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
             {/* Tenant Screening */}
             <div className="bg-surface-container rounded-3xl p-6">
               <div className="flex items-center gap-2 mb-4">

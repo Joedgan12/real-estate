@@ -6,6 +6,7 @@ import {
   sanitizeInput,
   createCorsHeaders,
 } from '@/lib/security';
+import { getAutomationSpec } from '@/lib/agent-automation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,6 +19,7 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only landlords can view rent data', 'FORBIDDEN');
     }
 
+    const automationSpec = getAutomationSpec('landlord');
     const rentData = {
       monthly: [
         {
@@ -53,6 +55,23 @@ export async function GET(request: NextRequest) {
         collected: 45000,
         outstanding: 100000,
         collectionRate: 0.31,
+      },
+      automation: {
+        priority: automationSpec.priority,
+        reminders: [
+          {
+            trigger: 'Rent due date - 5 days',
+            channels: ['sms', 'email'],
+            status: 'scheduled',
+          },
+        ],
+        overdueEscalations: [
+          {
+            trigger: 'Rent overdue > 3 days',
+            action: 'Late fee notice',
+            affectedTenants: 2,
+          },
+        ],
       },
       landlordId: authResult.payload.userId,
     };
@@ -104,6 +123,17 @@ export async function POST(request: NextRequest) {
         tenantId: sanitizedBody.tenantId,
         landlordId: authResult.payload.userId,
         sentAt: new Date().toISOString(),
+      },
+      automation: {
+        triggeredBy: 'Rent due date - 5 days',
+        channels: ['sms', 'email', 'in-app'],
+        escalation:
+          typeof sanitizedBody.daysOverdue === 'number' && sanitizedBody.daysOverdue > 3
+            ? {
+                action: 'Late fee notice issued',
+                landlordNotified: true,
+              }
+            : null,
       },
     };
 

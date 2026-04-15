@@ -111,6 +111,13 @@ export default function ServiceProviderDashboardPage() {
     { name: 'David Mwangi', rating: 4, comment: 'Good quality work. Will hire again.' },
   ];
 
+  const automationHighlights = [
+    'New jobs are matched instantly by service type, location, and availability',
+    'Landlord and tenant notifications trigger automatically on job acceptance',
+    'Completion events queue payment release and review requests',
+    'Invoices are generated automatically when jobs close',
+  ];
+
   return (
     <>
       <main className="min-h-screen bg-surface pt-24 pb-12">
@@ -250,6 +257,22 @@ export default function ServiceProviderDashboardPage() {
 
             {/* Sidebar */}
             <div className="space-y-6">
+              <div className="bg-surface-container rounded-lg border border-primary/20 p-6">
+                <h3 className="text-lg font-headline text-on-surface mb-4 flex items-center gap-2">
+                  <span className="material-symbols-outlined text-primary">auto_awesome</span>
+                  Automation Center
+                </h3>
+
+                <ul className="space-y-2 text-sm text-on-surface-variant">
+                  {automationHighlights.map((item) => (
+                    <li key={item} className="flex gap-2">
+                      <span className="material-symbols-outlined text-sm text-primary flex-shrink-0">check_circle</span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
               {/* Recent Reviews */}
               <div className="bg-surface-container rounded-lg border border-outline p-6">
                 <h3 className="text-lg font-headline text-on-surface mb-4 flex items-center gap-2">

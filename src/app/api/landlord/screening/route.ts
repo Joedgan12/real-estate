@@ -7,6 +7,7 @@ import {
   validatePrice,
   createCorsHeaders,
 } from '@/lib/security';
+import { detectComplianceGaps, getAutomationSpec } from '@/lib/agent-automation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -19,6 +20,7 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only landlords can view screening data', 'FORBIDDEN');
     }
 
+    const automationSpec = getAutomationSpec('landlord');
     const screeningData = {
       applications: [
         {
@@ -42,6 +44,10 @@ export async function GET(request: NextRequest) {
           status: 'pending',
         },
       ],
+      automation: {
+        priority: automationSpec.priority,
+        checks: ['document-compliance', 'affordability', 'tribunal-history'],
+      },
       landlordId: authResult.payload.userId,
     };
 
@@ -91,6 +97,11 @@ export async function POST(request: NextRequest) {
 
     const income = Number(sanitizedBody.income);
     const rent = Number(sanitizedBody.rent);
+    const providedDocuments =
+      sanitizedBody.documents && typeof sanitizedBody.documents === 'object'
+        ? (sanitizedBody.documents as Record<string, string | null | undefined>)
+        : {};
+    const complianceGaps = detectComplianceGaps(providedDocuments);
 
     const screeningResult = {
       applicationId: sanitizedBody.applicationId,
@@ -110,6 +121,11 @@ export async function POST(request: NextRequest) {
           rent,
           ratio: (rent / income) * 100,
           isAffordable: rent / income < 0.35,
+        },
+        document_compliance: {
+          requiredChecks: ['leaseAgreement', 'idDocument', 'taxCertificate', 'insuranceCertificate'],
+          missing: complianceGaps,
+          isCompliant: complianceGaps.length === 0,
         },
         overall_score: 0.92,
         recommendation: 'APPROVE',
@@ -159,6 +175,10 @@ export async function PUT(request: NextRequest) {
       decision,
       landlordId: authResult.payload.userId,
       message: `Application ${decision === 'approve' ? 'approved' : 'rejected'}`,
+      automation: {
+        actionPerformed: 'Application decision workflow executed',
+        output: 'Applicant notification and audit log entry created',
+      },
       timestamp: new Date().toISOString(),
     };
 

@@ -69,6 +69,13 @@ export default function AgentDashboardPage() {
     },
   ];
 
+  const automationHighlights = [
+    'AI lead scoring routes inquiries to hot and warm queues in under 5 minutes',
+    'Deal stages auto-update on offer events without manual pipeline edits',
+    'Commission values recalculate instantly when price or terms change',
+    'Stalled deals trigger automated follow-up nudges after 7 days',
+  ];
+
   return (
     <main className="min-h-screen pt-20 bg-surface">
       <div className="max-w-7xl mx-auto px-8 py-12">
@@ -202,6 +209,21 @@ export default function AgentDashboardPage() {
 
           {/* Sidebar */}
           <div className="space-y-8">
+            <div className="bg-surface-container rounded-xl p-6 border border-primary/20">
+              <div className="flex items-center gap-2 mb-4">
+                <span className="material-symbols-outlined text-primary">auto_awesome</span>
+                <h3 className="text-lg font-headline text-on-surface">Automation Center</h3>
+              </div>
+              <ul className="space-y-2 text-sm text-on-surface-variant">
+                {automationHighlights.map((item) => (
+                  <li key={item} className="flex gap-2">
+                    <span className="material-symbols-outlined text-sm text-primary flex-shrink-0">check_circle</span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
             {/* Quick Actions */}
             <div className="bg-surface-container rounded-xl p-6">
               <h3 className="text-lg font-headline text-on-surface mb-4">Quick Actions</h3>

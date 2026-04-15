@@ -7,6 +7,7 @@ import {
   validatePrice,
   createCorsHeaders,
 } from '@/lib/security';
+import { getAutomationSpec } from '@/lib/agent-automation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -23,6 +24,7 @@ export async function GET(request: NextRequest) {
     const minBudgetRaw = sanitizeInput(searchParams.get('minBudget') || '15000');
     const maxBudgetRaw = sanitizeInput(searchParams.get('maxBudget') || '40000');
     const areaRaw = sanitizeInput(searchParams.get('area') || '');
+    const savedPreferences = searchParams.get('savedPreferences') === 'true';
 
     const minBudget = Number(minBudgetRaw);
     const maxBudget = Number(maxBudgetRaw);
@@ -36,6 +38,7 @@ export async function GET(request: NextRequest) {
     }
 
     const area = typeof areaRaw === 'string' && areaRaw.trim().length > 0 ? areaRaw.trim() : null;
+    const automationSpec = getAutomationSpec('renter');
 
     const rentals = {
       results: [
@@ -49,6 +52,23 @@ export async function GET(request: NextRequest) {
         area,
       },
       totalResults: 3,
+      automation: {
+        priority: automationSpec.priority,
+        recommendationEngineTriggered: savedPreferences,
+        dailyTopMatches:
+          savedPreferences
+            ? [
+                {
+                  listingId: '1',
+                  reason: 'Matches saved budget and preferred area',
+                },
+                {
+                  listingId: '2',
+                  reason: 'Matches affordability and utilities preference',
+                },
+              ]
+            : [],
+      },
       renterId: authResult.payload.userId,
     };
 

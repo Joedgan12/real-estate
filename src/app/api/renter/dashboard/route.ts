@@ -5,6 +5,7 @@ import {
   verifyAuth,
   createCorsHeaders,
 } from '@/lib/security';
+import { getAutomationSpec } from '@/lib/agent-automation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,6 +18,7 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only renters can view renter dashboard data', 'FORBIDDEN');
     }
 
+    const automationSpec = getAutomationSpec('renter');
     const dashboard = {
       currentRental: {
         property: 'Apartments at Lavington',
@@ -54,6 +56,22 @@ export async function GET(request: NextRequest) {
         total: 36900,
         income: 120000,
         percentageOfIncome: 30.75,
+      },
+      automation: {
+        priority: automationSpec.priority,
+        applicationTracking: {
+          enabled: true,
+          currentStage: 'approved',
+          channels: ['email', 'in-app'],
+        },
+        leaseWorkflow: {
+          eSignatureProvider: 'docu-sign-compatible',
+          status: 'ready',
+        },
+        maintenanceStatusPush: {
+          pendingUpdates: 1,
+          lastUpdatedAt: new Date().toISOString(),
+        },
       },
       renterId: authResult.payload.userId,
     };

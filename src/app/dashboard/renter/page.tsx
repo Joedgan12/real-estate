@@ -87,6 +87,13 @@ export default function RenterDashboardPage() {
     },
   ];
 
+  const automationHighlights = [
+    'Application status notifications are sent at every workflow stage',
+    'Rent reminders trigger automatically 5 days before due date',
+    'Lease generation starts an automated e-signature workflow',
+    'Maintenance completion sends instant status and rating prompts',
+  ];
+
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'approved':
@@ -262,6 +269,21 @@ export default function RenterDashboardPage() {
 
             {/* Sidebar */}
             <div className="space-y-6">
+              <div className="bg-surface-container rounded-lg border border-primary/20 p-6">
+                <div className="flex items-center gap-2 mb-4">
+                  <span className="material-symbols-outlined text-primary">auto_awesome</span>
+                  <h3 className="text-lg font-headline text-on-surface">Automation Center</h3>
+                </div>
+                <ul className="space-y-2 text-sm text-on-surface-variant">
+                  {automationHighlights.map((item) => (
+                    <li key={item} className="flex gap-2">
+                      <span className="material-symbols-outlined text-sm text-primary flex-shrink-0">check_circle</span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
               {/* Saved Properties */}
               <div className="bg-surface-container rounded-lg border border-outline p-6">
                 <h3 className="text-lg font-headline text-on-surface mb-4 flex items-center gap-2">

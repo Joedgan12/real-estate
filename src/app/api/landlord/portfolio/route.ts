@@ -5,6 +5,7 @@ import {
   verifyAuth,
   createCorsHeaders,
 } from '@/lib/security';
+import { getAutomationSpec } from '@/lib/agent-automation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -16,6 +17,8 @@ export async function GET(request: NextRequest) {
     if (authResult.payload?.userType !== 'landlord') {
       return createErrorResponse(403, 'Only landlords can view portfolio data', 'FORBIDDEN');
     }
+
+    const automationSpec = getAutomationSpec('landlord');
 
     const portfolio = {
       properties: [
@@ -49,6 +52,20 @@ export async function GET(request: NextRequest) {
         totalCollected: 155000,
         portfolioValue: 85000000,
         vacancyRate: 0.2,
+      },
+      automation: {
+        priority: automationSpec.priority,
+        coreAutomations: automationSpec.coreAutomations,
+        monthEndReport: {
+          nextRunAt: new Date().toISOString(),
+          channel: 'email',
+        },
+        complianceAlerts: [
+          {
+            propertyId: '2',
+            message: 'Insurance certificate expires in 14 days',
+          },
+        ],
       },
       landlordId: authResult.payload.userId,
     };

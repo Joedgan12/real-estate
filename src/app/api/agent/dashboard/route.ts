@@ -5,6 +5,7 @@ import {
   verifyAuth,
   createCorsHeaders,
 } from '@/lib/security';
+import { findStalledDeals, getAutomationSpec } from '@/lib/agent-automation';
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,6 +19,14 @@ export async function GET(request: NextRequest) {
     if (authResult.payload?.userType !== 'agent') {
       return createErrorResponse(403, 'Only agents can view dashboard', 'FORBIDDEN');
     }
+
+    const activeDeals = [
+      { id: 'd1', stage: 'under_offer', daysInStage: 2 },
+      { id: 'd2', stage: 'negotiation', daysInStage: 9 },
+      { id: 'd3', stage: 'legal_review', daysInStage: 11 },
+    ];
+    const stalledDeals = findStalledDeals(activeDeals, 7);
+    const automationSpec = getAutomationSpec('agent');
 
     const dashboard = {
       agentName: 'James Mwangi',
@@ -71,6 +80,29 @@ export async function GET(request: NextRequest) {
           unit: 'clients',
           progress: 85,
         },
+      },
+      automation: {
+        priority: automationSpec.priority,
+        coreAutomations: automationSpec.coreAutomations,
+        stalledDealThresholdDays: 7,
+        stalledDeals: stalledDeals.map((deal) => ({
+          dealId: deal.id,
+          stage: deal.stage,
+          daysInStage: deal.daysInStage,
+          action: 'Follow-up reminder sequence triggered',
+        })),
+        recentTriggerEvents: [
+          {
+            triggerEvent: 'Offer submitted',
+            actionPerformed: 'Move deal to Under Offer stage',
+            output: 'Agent and landlord notified instantly',
+          },
+          {
+            triggerEvent: 'Deal stalled beyond 7 days',
+            actionPerformed: 'Trigger follow-up reminder sequence',
+            output: 'SMS and in-app nudge sent to agent',
+          },
+        ],
       },
       agentId: authResult.payload?.userId,
     };

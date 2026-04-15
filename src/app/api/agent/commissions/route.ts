@@ -8,114 +8,90 @@ import {
   createCorsHeaders,
 } from '@/lib/security';
 import { calculateCommissionFromSale, getAutomationSpec } from '@/lib/agent-automation';
-
-interface Commission {
-  id: string;
-  property: string;
-  amount: number;
-  rate: number;
-  status: 'pending' | 'paid' | 'earned';
-  earnedDate: string;
-}
+import { prisma } from '@/lib/db';
+import { logger } from '@/lib/logging';
+import { runAgentCommissionRecalculation } from '@/lib/automation-engine';
 
 export async function GET(request: NextRequest) {
   try {
-    // Verify authentication
     const authResult = await verifyAuth(request);
     if (!authResult.valid) {
       return createErrorResponse(401, authResult.error || 'Unauthorized', 'AUTH_FAILED');
     }
 
-    // Verify user is agent
     if (authResult.payload?.userType !== 'agent') {
       return createErrorResponse(403, 'Only agents can view commissions', 'FORBIDDEN');
     }
 
+    const agentId = authResult.payload.userId as string;
     const { searchParams } = new URL(request.url);
-    const statusValue = sanitizeInput(searchParams.get('status') || '');
-    const status = typeof statusValue === 'string' ? statusValue : '';
+    const status = sanitizeInput(searchParams.get('status') || '') as string;
 
     if (status && !['earned', 'pending', 'paid'].includes(status)) {
       return createErrorResponse(400, 'Invalid status. Must be earned, pending, or paid', 'INVALID_STATUS');
     }
 
-    const commissions: Commission[] = [
-      {
-        id: 'com1',
-        property: 'Westlands Penthouse',
-        amount: 1700000,
-        rate: 2,
-        status: 'earned',
-        earnedDate: '2024-11-15',
-      },
-      {
-        id: 'com2',
-        property: 'Runda Estate',
-        amount: 450000,
-        rate: 1,
-        status: 'pending',
-        earnedDate: '2024-11-20',
-      },
-      {
-        id: 'com3',
-        property: 'Karen Commercial',
-        amount: 3600000,
-        rate: 3,
-        status: 'earned',
-        earnedDate: '2024-10-30',
-      },
-      {
-        id: 'com4',
-        property: 'Kilimani Apartment',
-        amount: 640000,
-        rate: 1.6,
-        status: 'paid',
-        earnedDate: '2024-09-15',
-      },
-    ];
-
-    let filtered = commissions;
+    // Fetch commissions from database
+    const query: Record<string, unknown> = { agentId };
     if (status) {
-      filtered = commissions.filter((c) => c.status === status);
+      query.status = status;
     }
 
+    const commissions = await prisma.commission.findMany({
+      where: query,
+      orderBy: { createdAt: 'desc' },
+    });
+
     const automationSpec = getAutomationSpec('agent');
+
     const summary = {
-      total: filtered.length,
-      totalAmount: filtered.reduce((sum, c) => sum + c.amount, 0),
+      total: commissions.length,
+      totalAmount: commissions.reduce((sum, c) => sum + c.amount, 0),
       byStatus: {
-        earned: filtered.filter((c) => c.status === 'earned').reduce((sum, c) => sum + c.amount, 0),
-        pending: filtered.filter((c) => c.status === 'pending').reduce((sum, c) => sum + c.amount, 0),
-        paid: filtered.filter((c) => c.status === 'paid').reduce((sum, c) => sum + c.amount, 0),
+        earned: commissions
+          .filter((c) => c.status === 'earned')
+          .reduce((sum, c) => sum + c.amount, 0),
+        pending: commissions
+          .filter((c) => c.status === 'pending')
+          .reduce((sum, c) => sum + c.amount, 0),
+        paid: commissions
+          .filter((c) => c.status === 'paid')
+          .reduce((sum, c) => sum + c.amount, 0),
       },
-      commissions: filtered,
+      commissions: commissions.map((c) => ({
+        id: c.id,
+        salePrice: c.salePrice,
+        rate: c.rate,
+        amount: c.amount,
+        status: c.status,
+        createdAt: c.createdAt,
+      })),
       automation: {
         priority: automationSpec.priority,
-        recalculateOn: ['salePriceChange', 'rateChange', 'termChange'],
+        coreAutomations: automationSpec.coreAutomations,
+        recalculateOn: ['salePriceChange', 'rateChange'],
       },
     };
 
     return createSuccessResponse(summary);
   } catch (error) {
-    console.error('Error fetching commissions:', error);
+    logger.error('Error fetching commissions:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }
 
 export async function POST(request: NextRequest) {
   try {
-    // Verify authentication
     const authResult = await verifyAuth(request);
     if (!authResult.valid) {
       return createErrorResponse(401, authResult.error || 'Unauthorized', 'AUTH_FAILED');
     }
 
-    // Verify user is agent
     if (authResult.payload?.userType !== 'agent') {
       return createErrorResponse(403, 'Only agents can create commissions', 'FORBIDDEN');
     }
 
-    let body;
+    let body: unknown;
     try {
       body = await request.json();
     } catch {
@@ -123,45 +99,63 @@ export async function POST(request: NextRequest) {
     }
 
     const sanitizedBody = sanitizeInput(body) as Record<string, unknown>;
-
-    const providedAmount = Number(sanitizedBody.amount);
     const salePrice = Number(sanitizedBody.salePrice);
     const rate = Number(sanitizedBody.rate);
 
-    const amount = validatePrice(providedAmount)
-      ? providedAmount
-      : validatePrice(salePrice) && validatePrice(rate)
-        ? calculateCommissionFromSale(salePrice, rate)
-        : NaN;
-
-    if (!validatePrice(amount)) {
-      return createErrorResponse(
-        400,
-        'Provide a valid amount or provide salePrice and rate for auto-calculation',
-        'INVALID_AMOUNT'
-      );
+    if (!validatePrice(salePrice) || !validatePrice(rate)) {
+      return createErrorResponse(400, 'salePrice and rate are required and must be valid positive numbers', 'VALIDATION_ERROR');
     }
 
-    const newCommission = {
-      success: true,
-      commission: {
-        id: `com-${Date.now()}`,
-        ...sanitizedBody,
-        amount,
-        agentId: authResult.payload?.userId,
-        createdAt: new Date().toISOString(),
-        status: 'earned',
-      },
-      automation: {
-        triggeredBy: 'Offer accepted or rejected',
-        actionPerformed: 'Commission recalculated from latest price and terms',
-        output: `Commission summary updated to KSh ${amount.toLocaleString()}`,
-      },
-    };
+    const amount = calculateCommissionFromSale(salePrice, rate);
+    const agentId = authResult.payload.userId as string;
 
-    return createSuccessResponse(newCommission, 201);
+    // Create commission in database
+    const commission = await prisma.commission.create({
+      data: {
+        agentId,
+        salePrice,
+        rate,
+        amount,
+        status: 'pending',
+      },
+    });
+
+    // Log automation execution
+    await prisma.automationExecution.create({
+      data: {
+        triggerId: commission.id,
+        triggerEvent: 'commission_created',
+        role: 'agent',
+        agentId,
+        action: 'commission_calculation',
+        status: 'completed',
+        result: JSON.stringify({ commissionId: commission.id, amount }),
+      },
+    });
+
+    logger.info('Commission created', { commissionId: commission.id, amount });
+
+    return createSuccessResponse(
+      {
+        success: true,
+        commission: {
+          id: commission.id,
+          salePrice: commission.salePrice,
+          rate: commission.rate,
+          amount: commission.amount,
+          status: commission.status,
+          createdAt: commission.createdAt,
+        },
+        automation: {
+          triggeredBy: 'Commission creation',
+          actionPerformed: 'Amount calculated and stored',
+          output: `Commission KES ${amount.toLocaleString()} created`,
+        },
+      },
+      201
+    );
   } catch (error) {
-    console.error('Error creating commission:', error);
+    logger.error('Error creating commission:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }
@@ -197,22 +191,34 @@ export async function PUT(request: NextRequest) {
       return createErrorResponse(400, 'salePrice and rate must be valid positive numbers', 'VALIDATION_ERROR');
     }
 
-    const recalculatedAmount = calculateCommissionFromSale(salePrice, rate);
+    // Verify commission exists
+    const commission = await prisma.commission.findUnique({
+      where: { id: commissionId },
+    });
+
+    if (!commission || commission.agentId !== authResult.payload.userId) {
+      return createErrorResponse(404, 'Commission not found', 'NOT_FOUND');
+    }
+
+    // Use automation engine for recalculation
+    const agentId = authResult.payload.userId as string;
+    const result = await runAgentCommissionRecalculation(agentId, commissionId);
 
     return createSuccessResponse({
+      success: true,
       commissionId,
       salePrice,
       rate,
-      recalculatedAmount,
+      recalculatedAmount: result.newAmount,
       automation: {
         triggeredBy: 'Price or term change',
-        actionPerformed: 'Instant commission recalculation',
-        output: `Updated commission amount KSh ${recalculatedAmount.toLocaleString()}`,
+        actionPerformed: 'Instant commission recalculation via automation engine',
+        output: `Updated commission amount KES ${result.newAmount.toLocaleString()}`,
       },
       updatedAt: new Date().toISOString(),
     });
   } catch (error) {
-    console.error('Error updating commission:', error);
+    logger.error('Error updating commission:', error);
     return createErrorResponse(500, 'Internal server error', 'INTERNAL_ERROR');
   }
 }

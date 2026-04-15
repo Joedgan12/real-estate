@@ -64,7 +64,7 @@ export async function POST(request: NextRequest) {
       return createErrorResponse(400, 'Invalid JSON in request body', 'INVALID_JSON');
     }
 
-    const sanitizedBody = sanitizeInput(body);
+    const sanitizedBody = sanitizeInput(body) as Record<string, unknown>;
 
     // Validate listing data
     const validation = validateListingData(sanitizedBody);

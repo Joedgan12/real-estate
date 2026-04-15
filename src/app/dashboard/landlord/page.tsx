@@ -1,8 +1,6 @@
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 
 export default function LandlordDashboardPage() {
-  const router = useRouter();
   const stats = [
     { label: 'Monthly Rent Expected', value: 'KSh 185K', icon: 'payments', trend: '+8%' },
     { label: 'Rent Collected', value: 'KSh 155K', icon: 'verified', trend: '84%' },
@@ -206,7 +204,7 @@ export default function LandlordDashboardPage() {
             </div>
 
             {/* Add Property */}
-            <div className="bg-gradient-to-r from-primary/10 to-primary/5 rounded-3xl p-6 border border-primary/20"
+            <div className="bg-gradient-to-r from-primary/10 to-primary/5 rounded-3xl p-6 border border-primary/20">
               <h3 className="text-lg font-headline text-primary mb-4">Expand Portfolio</h3>
               <p className="text-sm text-on-surface-variant mb-4">List a new property for rent or sale</p>
               <button className="w-full px-4 py-2 bg-primary text-on-primary rounded-lg text-sm font-semibold hover:bg-primary-dim transition-all flex items-center justify-center gap-2">

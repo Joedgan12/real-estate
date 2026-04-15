@@ -7,7 +7,6 @@ import Link from 'next/link';
 export default function VerificationPage() {
   const router = useRouter();
   const [propertyId, setPropertyId] = useState('');
-  const [isSearching, setIsSearching] = useState(false);
 
   const properties = [
     {

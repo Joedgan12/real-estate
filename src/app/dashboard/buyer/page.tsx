@@ -1,8 +1,6 @@
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 
 export default function BuyerDashboardPage() {
-  const router = useRouter();
   const stats = [
     { label: 'Properties Viewed', value: 24, icon: 'visibility' },
     { label: 'Offers Made', value: 3, icon: 'local_offer' },

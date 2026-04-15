@@ -1,11 +1,9 @@
 'use client';
 
 import { useAuth } from '@/lib/AuthContext';
-import Link from 'next/link';
 import { useState } from 'react';
 
 export default function SettingsPage() {
-  const router = useRouter();
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('profile');
   const [isEditing, setIsEditing] = useState(false);
@@ -31,12 +29,49 @@ export default function SettingsPage() {
     marketingEmails: false,
   });
 
+  const notificationOptions: {
+    key: keyof typeof notifications;
+    title: string;
+    description: string;
+  }[] = [
+    {
+      key: 'emailNotifications',
+      title: 'Email Notifications',
+      description: 'Receive important updates via email',
+    },
+    {
+      key: 'smsNotifications',
+      title: 'SMS Notifications',
+      description: 'Get urgent alerts via SMS',
+    },
+    {
+      key: 'propertyAlerts',
+      title: 'Property Alerts',
+      description: 'New properties matching your criteria',
+    },
+    {
+      key: 'offerUpdates',
+      title: 'Offer Updates',
+      description: 'Notifications on your offers and counteroffers',
+    },
+    {
+      key: 'maintenanceAlerts',
+      title: 'Maintenance Alerts',
+      description: 'Updates on property maintenance and repairs',
+    },
+    {
+      key: 'marketingEmails',
+      title: 'Marketing Emails',
+      description: 'Promotional and marketing communications',
+    },
+  ];
+
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleNotificationChange = (key: string) => {
+  const handleNotificationChange = (key: keyof typeof notifications) => {
     setNotifications((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
@@ -264,38 +299,7 @@ export default function SettingsPage() {
               <h2 className="text-xl font-headline text-on-surface mb-6">Notification Preferences</h2>
 
               <div className="space-y-6">
-                {[
-                  {
-                    key: 'emailNotifications',
-                    title: 'Email Notifications',
-                    description: 'Receive important updates via email',
-                  },
-                  {
-                    key: 'smsNotifications',
-                    title: 'SMS Notifications',
-                    description: 'Get urgent alerts via SMS',
-                  },
-                  {
-                    key: 'propertyAlerts',
-                    title: 'Property Alerts',
-                    description: 'New properties matching your criteria',
-                  },
-                  {
-                    key: 'offerUpdates',
-                    title: 'Offer Updates',
-                    description: 'Notifications on your offers and counteroffers',
-                  },
-                  {
-                    key: 'maintenanceAlerts',
-                    title: 'Maintenance Alerts',
-                    description: 'Updates on property maintenance and repairs',
-                  },
-                  {
-                    key: 'marketingEmails',
-                    title: 'Marketing Emails',
-                    description: 'Promotional and marketing communications',
-                  },
-                ].map((notif) => (
+                {notificationOptions.map((notif) => (
                   <div key={notif.key} className="flex items-center justify-between p-4 border border-outline rounded-lg hover:bg-surface transition-colors">
                     <div>
                       <p className="font-semibold text-on-surface">{notif.title}</p>
@@ -304,12 +308,12 @@ export default function SettingsPage() {
                     <button
                       onClick={() => handleNotificationChange(notif.key)}
                       className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                        notifications[notif.key as keyof typeof notifications] ? 'bg-primary' : 'bg-outline'
+                        notifications[notif.key] ? 'bg-primary' : 'bg-outline'
                       }`}
                     >
                       <span
                         className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                          notifications[notif.key as keyof typeof notifications] ? 'translate-x-6' : 'translate-x-1'
+                          notifications[notif.key] ? 'translate-x-6' : 'translate-x-1'
                         }`}
                       />
                     </button>

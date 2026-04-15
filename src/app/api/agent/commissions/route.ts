@@ -31,7 +31,8 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url);
-    const status = sanitizeInput(searchParams.get('status') || '');
+    const statusValue = sanitizeInput(searchParams.get('status') || '');
+    const status = typeof statusValue === 'string' ? statusValue : '';
 
     if (status && !['earned', 'pending', 'paid'].includes(status)) {
       return createErrorResponse(400, 'Invalid status. Must be earned, pending, or paid', 'INVALID_STATUS');
@@ -115,7 +116,7 @@ export async function POST(request: NextRequest) {
       return createErrorResponse(400, 'Invalid JSON in request body', 'INVALID_JSON');
     }
 
-    const sanitizedBody = sanitizeInput(body);
+    const sanitizedBody = sanitizeInput(body) as Record<string, unknown>;
 
     // Validate amount
     if (!validatePrice(sanitizedBody.amount)) {

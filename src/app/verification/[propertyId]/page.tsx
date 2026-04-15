@@ -54,7 +54,7 @@ export default function VerificationPage({ params }: { params: { propertyId: str
   const fraudScore = 0.08; // 8% fraud risk
   const overallStatus = fraudScore < 0.15 ? 'safe' : fraudScore < 0.4 ? 'review' : 'fraud';
 
-  const getCheckIcon = (icon: string, status: string) => {
+  const getCheckIcon = (icon: string) => {
     return icon;
   };
 
@@ -129,7 +129,7 @@ export default function VerificationPage({ params }: { params: { propertyId: str
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-2">
                       <span className={`material-symbols-outlined text-2xl ${check.status === 'verified' ? 'text-primary' : 'text-amber-600'}`}>
-                        {getCheckIcon(check.icon, check.status)}
+                        {getCheckIcon(check.icon)}
                       </span>
                       <h3 className="font-semibold text-on-surface">{check.name}</h3>
                       {check.status === 'verified' && (
@@ -246,29 +246,6 @@ export default function VerificationPage({ params }: { params: { propertyId: str
           </button>
           <button className="flex-1 px-6 py-3 border border-primary text-primary rounded-2xl font-semibold hover:bg-primary/10 transition-all flex items-center justify-center gap-2">
             <span className="material-symbols-outlined">share</span>
-            Share Report
-          </button>
-        </div>
-      </div>
-    </main>
-  );
-}
-                <div>
-                  <p className="font-semibold text-green-700 text-sm">No legal disputes</p>
-                  <p className="text-xs text-on-surface-variant mt-1">No pending court cases or tribunal disputes on record</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex gap-4">
-          <button className="flex-1 px-6 py-3 bg-primary text-on-primary rounded-lg font-semibold hover:bg-primary-dim transition-all flex items-center justify-center gap-2">
-            <span className="material-symbols-outlined">download</span>
-            Download Report
-          </button>
-          <button className="flex-1 px-6 py-3 border border-primary text-primary rounded-lg font-semibold hover:bg-primary/10 transition-all">
             Share Report
           </button>
         </div>

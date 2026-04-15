@@ -31,7 +31,8 @@ export async function GET(request: NextRequest) {
       return createErrorResponse(403, 'Only agents can view performance metrics', 'FORBIDDEN');
     }
     const { searchParams } = new URL(request.url);
-    const period = sanitizeInput(searchParams.get('period') || 'month');
+    const periodValue = sanitizeInput(searchParams.get('period') || 'month');
+    const period = typeof periodValue === 'string' ? periodValue : 'month';
 
     if (!['week', 'month', 'quarter'].includes(period)) {
       return createErrorResponse(400, 'Invalid period. Must be week, month, or quarter', 'INVALID_PERIOD');
@@ -98,7 +99,7 @@ export async function POST(request: NextRequest) {
       return createErrorResponse(400, 'Invalid JSON in request body', 'INVALID_JSON');
     }
 
-    const sanitizedBody = sanitizeInput(body);
+    const sanitizedBody = sanitizeInput(body) as Record<string, unknown>;
 
     const result = {
       success: true,

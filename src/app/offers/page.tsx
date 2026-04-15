@@ -5,7 +5,6 @@ import { useState } from 'react';
 
 export default function OffersPage() {
   const [showMakeOffer, setShowMakeOffer] = useState(false);
-  const [selectedProperty, setSelectedProperty] = useState<number | null>(null);
   const [formData, setFormData] = useState({
     propertyId: '',
     offerPrice: '',

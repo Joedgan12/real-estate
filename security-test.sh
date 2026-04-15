@@ -7,15 +7,19 @@ echo "=================================================="
 echo ""
 
 # Configuration
-BASE_URL="http://localhost:3000"
-VALID_TOKEN="validtoken12345678901234567890"
+BASE_URL="${BASE_URL:-http://localhost:3000}"
+VALID_TOKEN="${TEST_AGENT_JWT:-}"
 INVALID_TOKEN="short"
 AGENT_ENDPOINT="/api/agent/listings"
 
 echo "📋 Test Configuration"
 echo "  Base URL: $BASE_URL"
 echo "  Endpoint: $AGENT_ENDPOINT"
-echo "  Valid Token: $VALID_TOKEN (30 chars)"
+if [ -n "$VALID_TOKEN" ]; then
+  echo "  Valid Token: provided via TEST_AGENT_JWT"
+else
+  echo "  Valid Token: not set (auth-required tests will be skipped)"
+fi
 echo "  Invalid Token: $INVALID_TOKEN (5 chars)"
 echo ""
 
@@ -46,52 +50,64 @@ echo ""
 
 # Test 3: Valid Token
 echo "🧪 TEST 3: Valid Authentication"
-echo "   Request: GET with valid token (30+ chars)"
-RESPONSE=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL$AGENT_ENDPOINT" \
-  -H "Authorization: Bearer $VALID_TOKEN")
-HTTP_CODE=$(echo "$RESPONSE" | tail -1)
-if [ "$HTTP_CODE" = "200" ]; then
-  echo "   ✅ PASS: Got 200 OK"
+if [ -z "$VALID_TOKEN" ]; then
+  echo "   ⚠️  SKIP: Set TEST_AGENT_JWT to run this test"
 else
-  echo "   ❌ FAIL: Expected 200, got $HTTP_CODE"
+  echo "   Request: GET with valid token"
+  RESPONSE=$(curl -s -w "\n%{http_code}" -X GET "$BASE_URL$AGENT_ENDPOINT" \
+    -H "Authorization: Bearer $VALID_TOKEN")
+  HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+  if [ "$HTTP_CODE" = "200" ]; then
+    echo "   ✅ PASS: Got 200 OK"
+  else
+    echo "   ❌ FAIL: Expected 200, got $HTTP_CODE"
+  fi
 fi
 echo ""
 
 # Test 4: Security Headers
 echo "🧪 TEST 4: Security Headers"
-echo "   Request: Check response headers"
-RESPONSE=$(curl -s -i -X GET "$BASE_URL$AGENT_ENDPOINT" \
-  -H "Authorization: Bearer $VALID_TOKEN" 2>&1)
-
-HEADERS_OK=0
-[[ "$RESPONSE" == *"X-Content-Type-Options: nosniff"* ]] && HEADERS_OK=$((HEADERS_OK+1))
-[[ "$RESPONSE" == *"X-Frame-Options: DENY"* ]] && HEADERS_OK=$((HEADERS_OK+1))
-[[ "$RESPONSE" == *"X-XSS-Protection: 1; mode=block"* ]] && HEADERS_OK=$((HEADERS_OK+1))
-
-echo "   Found $HEADERS_OK/3 security headers"
-if [ $HEADERS_OK -eq 3 ]; then
-  echo "   ✅ PASS: All security headers present"
+if [ -z "$VALID_TOKEN" ]; then
+  echo "   ⚠️  SKIP: Set TEST_AGENT_JWT to run this test"
 else
-  echo "   ⚠️  PARTIAL: Some headers missing"
+  echo "   Request: Check response headers"
+  RESPONSE=$(curl -s -i -X GET "$BASE_URL$AGENT_ENDPOINT" \
+    -H "Authorization: Bearer $VALID_TOKEN" 2>&1)
+
+  HEADERS_OK=0
+  [[ "$RESPONSE" == *"X-Content-Type-Options: nosniff"* ]] && HEADERS_OK=$((HEADERS_OK+1))
+  [[ "$RESPONSE" == *"X-Frame-Options: DENY"* ]] && HEADERS_OK=$((HEADERS_OK+1))
+  [[ "$RESPONSE" == *"Content-Security-Policy:"* ]] && HEADERS_OK=$((HEADERS_OK+1))
+
+  echo "   Found $HEADERS_OK/3 security headers"
+  if [ $HEADERS_OK -eq 3 ]; then
+    echo "   ✅ PASS: All security headers present"
+  else
+    echo "   ⚠️  PARTIAL: Some headers missing"
+  fi
 fi
 echo ""
 
 # Test 5: Input Validation
 echo "🧪 TEST 5: Input Validation (POST)"
-echo "   Request: POST with invalid data (price = -100)"
-RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/agent/listings" \
-  -H "Authorization: Bearer $VALID_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"property": "AB", "price": -100, "beds": 25}')
-HTTP_CODE=$(echo "$RESPONSE" | tail -1)
-if [ "$HTTP_CODE" = "400" ]; then
-  echo "   ✅ PASS: Got 400 Bad Request"
-  BODY=$(echo "$RESPONSE" | head -1)
-  if [[ "$BODY" == *"VALIDATION_ERROR"* ]]; then
-    echo "   ✅ PASS: Validation error code present"
-  fi
+if [ -z "$VALID_TOKEN" ]; then
+  echo "   ⚠️  SKIP: Set TEST_AGENT_JWT to run this test"
 else
-  echo "   ❌ FAIL: Expected 400, got $HTTP_CODE"
+  echo "   Request: POST with invalid data (price = -100)"
+  RESPONSE=$(curl -s -w "\n%{http_code}" -X POST "$BASE_URL/api/agent/listings" \
+    -H "Authorization: Bearer $VALID_TOKEN" \
+    -H "Content-Type: application/json" \
+    -d '{"property": "AB", "price": -100, "beds": 25}')
+  HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+  if [ "$HTTP_CODE" = "400" ]; then
+    echo "   ✅ PASS: Got 400 Bad Request"
+    BODY=$(echo "$RESPONSE" | head -1)
+    if [[ "$BODY" == *"VALIDATION_ERROR"* ]]; then
+      echo "   ✅ PASS: Validation error code present"
+    fi
+  else
+    echo "   ❌ FAIL: Expected 400, got $HTTP_CODE"
+  fi
 fi
 echo ""
 
@@ -113,19 +129,23 @@ echo ""
 
 # Test 7: Rate Limiting
 echo "🧪 TEST 7: Rate Limiting (Simplified)"
-echo "   Request: 10 rapid requests (only testing first few)"
-SUCCESS_COUNT=0
-for i in {1..10}; do
-  HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X GET "$BASE_URL$AGENT_ENDPOINT" \
-    -H "Authorization: Bearer $VALID_TOKEN")
-  if [ "$HTTP_CODE" = "200" ]; then
-    SUCCESS_COUNT=$((SUCCESS_COUNT+1))
-  fi
-done
-if [ $SUCCESS_COUNT -eq 10 ]; then
-  echo "   ✅ PASS: All 10 requests succeeded (limit not exceeded)"
+if [ -z "$VALID_TOKEN" ]; then
+  echo "   ⚠️  SKIP: Set TEST_AGENT_JWT to run this test"
 else
-  echo "   ⚠️  INFO: Rate limiter may have triggered ($SUCCESS_COUNT/10 succeeded)"
+  echo "   Request: 10 rapid requests (only testing first few)"
+  SUCCESS_COUNT=0
+  for i in {1..10}; do
+    HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -X GET "$BASE_URL$AGENT_ENDPOINT" \
+      -H "Authorization: Bearer $VALID_TOKEN")
+    if [ "$HTTP_CODE" = "200" ]; then
+      SUCCESS_COUNT=$((SUCCESS_COUNT+1))
+    fi
+  done
+  if [ $SUCCESS_COUNT -eq 10 ]; then
+    echo "   ✅ PASS: All 10 requests succeeded (limit not exceeded)"
+  else
+    echo "   ⚠️  INFO: Rate limiter may have triggered ($SUCCESS_COUNT/10 succeeded)"
+  fi
 fi
 echo ""
 
@@ -148,6 +168,7 @@ echo "✅ Security Test Suite Complete"
 echo ""
 echo "📝 Notes:"
 echo "  - Tests assume server running on http://localhost:3000"
+echo "  - Export TEST_AGENT_JWT with a valid agent JWT to run protected endpoint tests"
 echo "  - Rate limiting test runs 10 concurrent requests"
 echo "  - For full rate limit test, send 150+ requests in seconds"
 echo ""

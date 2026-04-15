@@ -13,14 +13,6 @@ interface Property {
   daysOverdue: number;
 }
 
-interface MaintenanceRequest {
-  id: string;
-  property: string;
-  issue: string;
-  status: 'pending' | 'completed' | 'scheduled';
-  date: string;
-}
-
 export default function LandlordDashboard() {
   const router = useRouter();
   const [properties, setProperties] = useState<Property[]>([]);

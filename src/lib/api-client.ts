@@ -6,7 +6,6 @@ export interface ApiConfig {
   timeout: number;
   retryAttempts: number;
   useCache: boolean;
-  mockMode: boolean;
 }
 
 // Get config from environment
@@ -16,7 +15,6 @@ export const getApiConfig = (): ApiConfig => {
     timeout: parseInt(process.env.NEXT_PUBLIC_API_TIMEOUT || '30000', 10),
     retryAttempts: parseInt(process.env.NEXT_PUBLIC_API_RETRY_ATTEMPTS || '3', 10),
     useCache: process.env.NEXT_PUBLIC_API_USE_CACHE !== 'false',
-    mockMode: process.env.NEXT_PUBLIC_API_MOCK_MODE === 'true',
   };
 };
 
@@ -94,6 +92,20 @@ export const clearAuthToken = (): void => {
   if (typeof window !== 'undefined') {
     localStorage.removeItem('auth_token');
   }
+};
+
+const CSRF_COOKIE_NAME = process.env.NEXT_PUBLIC_CSRF_COOKIE_NAME || 'csrf_token';
+const CSRF_HEADER_NAME = process.env.NEXT_PUBLIC_CSRF_HEADER_NAME || 'x-csrf-token';
+
+const getCookieValue = (cookieName: string): string | null => {
+  if (typeof document === 'undefined') return null;
+
+  const cookies = document.cookie.split(';').map((cookie) => cookie.trim());
+  const cookie = cookies.find((entry) => entry.startsWith(`${cookieName}=`));
+  if (!cookie) return null;
+
+  const value = cookie.substring(cookieName.length + 1);
+  return value ? decodeURIComponent(value) : null;
 };
 
 // Main API Client
@@ -206,6 +218,17 @@ export class ApiClient {
       };
     }
 
+    // Send CSRF token for mutating requests.
+    if (request.method !== 'GET' && request.method !== 'DELETE') {
+      const csrfToken = getCookieValue(CSRF_COOKIE_NAME);
+      if (csrfToken) {
+        fetchOptions.headers = {
+          ...fetchOptions.headers,
+          [CSRF_HEADER_NAME]: csrfToken,
+        };
+      }
+    }
+
     if (request.data && (request.method !== 'GET' && request.method !== 'DELETE')) {
       fetchOptions.body = JSON.stringify(request.data);
     }
@@ -290,7 +313,7 @@ export const apiClient = new ApiClient();
 apiClient.addRequestInterceptor((req) => {
   // Log requests in development
   if (process.env.NODE_ENV === 'development') {
-    console.log(`[API] ${req.method} ${req.endpoint}`, req.data?.length ? req.data : '');
+    console.log(`[API] ${req.method} ${req.endpoint}`, req.data || '');
   }
   return req;
 });

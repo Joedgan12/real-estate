@@ -90,17 +90,21 @@ export async function POST(request: NextRequest) {
       return createErrorResponse(400, 'Invalid JSON in request body', 'INVALID_JSON');
     }
 
-    const sanitizedBody = sanitizeInput(body);
+    const sanitizedBody = sanitizeInput(body) as Record<string, unknown>;
 
     // Validate required fields
     const errors: string[] = [];
-    if (!sanitizedBody.name || typeof sanitizedBody.name !== 'string' || sanitizedBody.name.length < 2) {
+    const name = typeof sanitizedBody.name === 'string' ? sanitizedBody.name : '';
+    const email = typeof sanitizedBody.email === 'string' ? sanitizedBody.email : '';
+    const phone = typeof sanitizedBody.phone === 'string' ? sanitizedBody.phone : '';
+
+    if (!name || name.length < 2) {
       errors.push('Name must be at least 2 characters');
     }
-    if (!validateEmail(sanitizedBody.email || '')) {
+    if (!validateEmail(email)) {
       errors.push('Invalid email format');
     }
-    if (!validatePhone(sanitizedBody.phone || '')) {
+    if (!validatePhone(phone)) {
       errors.push('Invalid phone format');
     }
 

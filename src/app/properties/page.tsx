@@ -48,13 +48,12 @@ export default function PropertiesPage() {
     <main className="min-h-screen pt-20 bg-surface">
       <div className="max-w-7xl mx-auto px-8 py-12">
         {/* Header */}
-        <div className="mb-12">          <button
-            onClick={() => router.back()}
-            className="flex items-center gap-2 text-primary hover:underline mb-4"
-          >
+        <div className="mb-12">
+          <Link href="/" className="flex items-center gap-2 text-primary hover:underline mb-4">
             <span className="material-symbols-outlined">arrow_back_ios_new</span>
             Back
-          </button>          <h1 className="text-4xl font-headline text-primary mb-4">Browse Properties</h1>
+          </Link>
+          <h1 className="text-4xl font-headline text-primary mb-4">Browse Properties</h1>
           <p className="text-on-surface-variant text-lg">Find your next investment in Kenya's premium real estate market</p>
         </div>
 

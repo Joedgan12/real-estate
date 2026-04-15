@@ -1,10 +1,6 @@
 'use client';
 
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-
 export default function ServiceProviderDashboardPage() {
-  const router = useRouter();
   const stats = [
     {
       label: 'Active Jobs',

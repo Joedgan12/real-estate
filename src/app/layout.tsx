@@ -1,6 +1,5 @@
 'use client';
 
-import type { Metadata } from 'next';
 import { ReactNode } from 'react';
 import { AuthProvider } from '@/lib/AuthContext';
 import '@/globals.css';

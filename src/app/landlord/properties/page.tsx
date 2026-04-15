@@ -2,11 +2,9 @@
 
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { useState, useEffect } from 'react';
 
 export default function LandlordProperties() {
   const router = useRouter();
-  const [properties, setProperties] = useState([]);
 
   const mockProperties = [
     { id: '1', name: 'Lavington Apartment', rent: 45000, tenant: 'Jane Kipchoge', status: 'occupied', value: '16.5M' },

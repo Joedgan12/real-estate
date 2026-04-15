@@ -26,57 +26,83 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Restore from localStorage on mount
-  useEffect(() => {
-    const storedUser = localStorage.getItem('authUser');
-    if (storedUser) {
-      try {
-        setUser(JSON.parse(storedUser));
-      } catch (e) {
-        console.error('Failed to restore user from localStorage', e);
-      }
-    }
+  const mapApiUserToUser = useCallback((apiUser: apiService.User): User => {
+    return {
+      id: apiUser.id.toString(),
+      email: apiUser.email,
+      name: apiUser.name,
+      userType: apiUser.userType,
+      kycVerified: apiUser.kycStatus === 'verified',
+    };
   }, []);
+
+  // Restore session from token and backend user profile.
+  useEffect(() => {
+    let mounted = true;
+
+    const restoreSession = async () => {
+      const token = localStorage.getItem('auth_token');
+      if (!token) {
+        return;
+      }
+
+      setIsLoading(true);
+      try {
+        const apiUser = await apiService.getCurrentUser();
+        if (!mounted) {
+          return;
+        }
+
+        if (!apiUser) {
+          setUser(null);
+          await apiService.logout();
+          return;
+        }
+
+        setUser(mapApiUserToUser(apiUser));
+      } catch (e) {
+        if (mounted) {
+          setUser(null);
+        }
+        await apiService.logout();
+        console.error('Failed to restore user session', e);
+      } finally {
+        if (mounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    void restoreSession();
+
+    return () => {
+      mounted = false;
+    };
+  }, [mapApiUserToUser]);
 
   const login = useCallback(async (email: string, password: string) => {
     setIsLoading(true);
     try {
       const { user: apiUser } = await apiService.login(email, password);
-      const loginUser: User = {
-        id: apiUser.id.toString(),
-        email: apiUser.email,
-        name: apiUser.name,
-        userType: apiUser.userType,
-        kycVerified: apiUser.kycStatus === 'verified',
-      };
-      setUser(loginUser);
-      localStorage.setItem('authUser', JSON.stringify(loginUser));
+      setUser(mapApiUserToUser(apiUser));
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [mapApiUserToUser]);
 
   const signup = useCallback(async (email: string, password: string) => {
     setIsLoading(true);
     try {
       const { user: apiUser } = await apiService.signup(email, password, 'buyer');
-      const newUser: User = {
-        id: apiUser.id.toString(),
-        email: apiUser.email,
-        name: apiUser.name,
-        userType: apiUser.userType,
-        kycVerified: apiUser.kycStatus === 'verified',
-      };
-      setUser(newUser);
-      localStorage.setItem('authUser', JSON.stringify(newUser));
+      setUser(mapApiUserToUser(apiUser));
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [mapApiUserToUser]);
 
   const logout = useCallback(() => {
     setUser(null);
-    localStorage.removeItem('authUser');
+    void apiService.logout();
   }, []);
 
   return (

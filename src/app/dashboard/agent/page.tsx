@@ -1,8 +1,6 @@
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 
 export default function AgentDashboardPage() { 
-  const router = useRouter(); 
   const stats = [
     { label: 'Active Listings', value: 8, icon: 'domain', change: '+2' },
     { label: 'Pending Offers', value: 3, icon: 'local_offer', change: '+1' },

@@ -1,49 +1,109 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSecurityHeaders, createCorsHeaders, getClientIp, checkRateLimit } from '@/lib/security';
+import {
+  checkRateLimit,
+  createCorsHeaders,
+  createSecurityHeaders,
+  generateCsrfToken,
+  getClientIp,
+  getCsrfCookieName,
+  isCsrfValid,
+  isStateChangingMethod,
+} from '@/lib/security';
 
-export function middleware(request: NextRequest) {
-  const clientIp = getClientIp(request);
-  const origin = request.headers.get('origin');
+const RATE_LIMIT_WINDOW_MS = parseInt(process.env.RATE_LIMIT_WINDOW_MS || '60000', 10);
+const RATE_LIMIT_MAX_REQUESTS = parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100', 10);
+const RATE_LIMIT_AUTH_MAX_REQUESTS = parseInt(process.env.RATE_LIMIT_AUTH_MAX_REQUESTS || '10', 10);
 
-  // Rate limit check
-  if (!checkRateLimit(clientIp, 60000, 100)) {
-    const response = new NextResponse('Too many requests', { status: 429 });
-    response.headers.set('Retry-After', '60');
-    return response;
-  }
-
-  // Handle OPTIONS requests for CORS
-  if (request.method === 'OPTIONS') {
-    const response = new NextResponse(null, { status: 200 });
-    Object.entries(createSecurityHeaders()).forEach(([key, value]) => {
-      response.headers.set(key, value);
-    });
-    Object.entries(createCorsHeaders(origin || undefined)).forEach(([key, value]) => {
-      response.headers.set(key, value);
-    });
-    return response;
-  }
-
-  // Add security headers to all responses
-  const response = NextResponse.next();
+function applyHeaders(response: NextResponse, origin?: string) {
   Object.entries(createSecurityHeaders()).forEach(([key, value]) => {
     response.headers.set(key, value);
   });
-  Object.entries(createCorsHeaders(origin || undefined)).forEach(([key, value]) => {
+
+  Object.entries(createCorsHeaders(origin)).forEach(([key, value]) => {
     response.headers.set(key, value);
   });
+}
 
+function ensureCsrfCookie(request: NextRequest, response: NextResponse) {
+  const csrfCookieName = getCsrfCookieName();
+  const existingToken = request.cookies.get(csrfCookieName)?.value;
+
+  if (!existingToken) {
+    response.cookies.set({
+      name: csrfCookieName,
+      value: generateCsrfToken(),
+      sameSite: 'strict',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      httpOnly: false,
+    });
+  }
+}
+
+function isApiRoute(pathname: string): boolean {
+  return pathname.startsWith('/api');
+}
+
+function isAuthRoute(pathname: string): boolean {
+  return pathname.startsWith('/api/auth');
+}
+
+export function middleware(request: NextRequest) {
+  const clientIp = getClientIp(request);
+  const origin = request.headers.get('origin') || undefined;
+  const { pathname } = request.nextUrl;
+
+  const maxRequests = isAuthRoute(pathname) ? RATE_LIMIT_AUTH_MAX_REQUESTS : RATE_LIMIT_MAX_REQUESTS;
+
+  if (!checkRateLimit(clientIp, RATE_LIMIT_WINDOW_MS, maxRequests)) {
+    const response = new NextResponse(JSON.stringify({ success: false, error: { message: 'Too many requests' } }), {
+      status: 429,
+    });
+    response.headers.set('Retry-After', String(Math.ceil(RATE_LIMIT_WINDOW_MS / 1000)));
+    applyHeaders(response, origin);
+    ensureCsrfCookie(request, response);
+    return response;
+  }
+
+  const requireHttps = process.env.REQUIRE_HTTPS === 'true' || process.env.NODE_ENV === 'production';
+  const forwardedProto = request.headers.get('x-forwarded-proto');
+  if (requireHttps && forwardedProto && forwardedProto !== 'https') {
+    const secureUrl = new URL(request.url);
+    secureUrl.protocol = 'https:';
+
+    const response = NextResponse.redirect(secureUrl, 307);
+    applyHeaders(response, origin);
+    ensureCsrfCookie(request, response);
+    return response;
+  }
+
+  if (request.method === 'OPTIONS') {
+    const response = new NextResponse(null, { status: 200 });
+    applyHeaders(response, origin);
+    ensureCsrfCookie(request, response);
+    return response;
+  }
+
+  if (isApiRoute(pathname) && !isAuthRoute(pathname) && isStateChangingMethod(request.method) && origin) {
+    if (!isCsrfValid(request)) {
+      const response = new NextResponse(
+        JSON.stringify({ success: false, error: { code: 'CSRF_INVALID', message: 'Invalid CSRF token' } }),
+        { status: 403 }
+      );
+      applyHeaders(response, origin);
+      ensureCsrfCookie(request, response);
+      return response;
+    }
+  }
+
+  const response = NextResponse.next();
+  applyHeaders(response, origin);
+  ensureCsrfCookie(request, response);
   return response;
 }
 
 export const config = {
   matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     */
     '/((?!_next/static|_next/image|favicon.ico).*)',
   ],
 };

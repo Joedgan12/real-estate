@@ -1,11 +1,7 @@
-// Real API Service Layer with Mock Fallback
-// Handles switching between mock and real backend APIs
-// Configure via environment variables:
-// - NEXT_PUBLIC_API_BASE_URL: Base URL of backend API
-// - NEXT_PUBLIC_API_MOCK_MODE: true to use mock, false for real API
+// Real API Service Layer
+// All calls go directly to configured backend APIs.
 
 import { apiClient, ApiResponse as ClientApiResponse, setAuthToken, clearAuthToken } from '@/lib/api-client';
-import * as MockAPI from './api-mock';
 
 export interface Property {
   id: number;
@@ -63,263 +59,6 @@ export interface Job {
   dueDate: string;
 }
 
-// Simulated delay to mimic network requests
-const delay = (ms: number = 300) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Feature detection - use real API if configured
-const USE_MOCK_API = process.env.NEXT_PUBLIC_API_MOCK_MODE === 'true';
-
-export async function getProperties(filters?: {
-  location?: string;
-  minPrice?: number;
-  maxPrice?: number;
-  beds?: number;
-  type?: string;
-}): Promise<Property[]> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.getProperties(filters);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Failed to fetch properties');
-    }
-
-    // Real API call
-    const query = new URLSearchParams();
-    if (filters?.location) query.append('location', filters.location);
-    if (filters?.minPrice) query.append('minPrice', filters.minPrice.toString());
-    if (filters?.maxPrice) query.append('maxPrice', filters.maxPrice.toString());
-    if (filters?.beds) query.append('beds', filters.beds.toString());
-    if (filters?.type) query.append('type', filters.type);
-
-    const response = await apiClient.get<Property[]>(`/properties?${query.toString()}`);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    throw new Error(response.error || 'Failed to fetch properties');
-  } catch (error) {
-    console.error('Error fetching properties:', error);
-    throw error;
-  }
-}
-
-export async function getPropertyById(id: number): Promise<Property | null> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.getPropertyById(id);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Property not found');
-    }
-
-    const response = await apiClient.get<Property>(`/properties/${id}`);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    if (response.status === 404) {
-      return null;
-    }
-    throw new Error(response.error || 'Failed to fetch property');
-  } catch (error) {
-    console.error(`Error fetching property ${id}:`, error);
-    throw error;
-  }
-}
-
-// ============ OFFER ENDPOINTS ============
-
-export async function getOffers(buyerId: number): Promise<Offer[]> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.getOffers(buyerId);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Failed to fetch offers');
-    }
-
-    const response = await apiClient.get<Offer[]>(`/offers?buyerId=${buyerId}`);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    throw new Error(response.error || 'Failed to fetch offers');
-  } catch (error) {
-    console.error('Error fetching offers:', error);
-    throw error;
-  }
-}
-
-export async function createOffer(offer: Omit<Offer, 'id' | 'createdAt'>): Promise<Offer> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.createOffer(offer);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Failed to create offer');
-    }
-
-    const response = await apiClient.post<Offer>('/offers', offer);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    throw new Error(response.error || 'Failed to create offer');
-  } catch (error) {
-    console.error('Error creating offer:', error);
-    throw error;
-  }
-}
-
-export async function updateOfferStatus(offerId: number, status: Offer['status']): Promise<Offer | null> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.updateOfferStatus(offerId, status);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      return null;
-    }
-
-    const response = await apiClient.patch<Offer>(`/offers/${offerId}`, { status });
-    if (response.success && response.data) {
-      return response.data;
-    }
-    if (response.status === 404) {
-      return null;
-    }
-    throw new Error(response.error || 'Failed to update offer');
-  } catch (error) {
-    console.error(`Error updating offer ${offerId}:`, error);
-    throw error;
-  }
-}
-
-// ============ USER ENDPOINTS ============
-
-export async function getUserProfile(userId: number): Promise<User | null> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.getUserProfile(userId);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      return null;
-    }
-
-    const response = await apiClient.get<User>(`/users/${userId}`);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    if (response.status === 404) {
-      return null;
-    }
-    throw new Error(response.error || 'Failed to fetch user profile');
-  } catch (error) {
-    console.error(`Error fetching user profile ${userId}:`, error);
-    throw error;
-  }
-}
-
-export async function updateUserProfile(userId: number, updates: Partial<User>): Promise<User | null> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.updateUserProfile(userId, updates);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      return null;
-    }
-
-    const response = await apiClient.put<User>(`/users/${userId}`, updates);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    if (response.status === 404) {
-      return null;
-    }
-    throw new Error(response.error || 'Failed to update user profile');
-  } catch (error) {
-    console.error(`Error updating user profile ${userId}:`, error);
-    throw error;
-  }
-}
-
-// ============ JOB ENDPOINTS (Service Provider) ============
-
-export async function getJobs(serviceProviderId?: number, clientId?: number): Promise<Job[]> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.getJobs(serviceProviderId, clientId);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Failed to fetch jobs');
-    }
-
-    const query = new URLSearchParams();
-    if (serviceProviderId) query.append('serviceProviderId', serviceProviderId.toString());
-    if (clientId) query.append('clientId', clientId.toString());
-
-    const response = await apiClient.get<Job[]>(`/jobs?${query.toString()}`);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    throw new Error(response.error || 'Failed to fetch jobs');
-  } catch (error) {
-    console.error('Error fetching jobs:', error);
-    throw error;
-  }
-}
-
-export async function createJob(job: Omit<Job, 'id'>): Promise<Job> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.createJob(job);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Failed to create job');
-    }
-
-    const response = await apiClient.post<Job>('/jobs', job);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    throw new Error(response.error || 'Failed to create job');
-  } catch (error) {
-    console.error('Error creating job:', error);
-    throw error;
-  }
-}
-
-export async function updateJobStatus(jobId: number, status: Job['status']): Promise<Job | null> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.updateJobStatus(jobId, status);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      return null;
-    }
-
-    const response = await apiClient.patch<Job>(`/jobs/${jobId}`, { status });
-    if (response.success && response.data) {
-      return response.data;
-    }
-    if (response.status === 404) {
-      return null;
-    }
-    throw new Error(response.error || 'Failed to update job');
-  } catch (error) {
-    console.error(`Error updating job ${jobId}:`, error);
-    throw error;
-  }
-}
-
-// ============ VERIFICATION ENDPOINTS ============
-
 export interface VerificationReport {
   propertyId: number;
   overallScore: number;
@@ -335,29 +74,6 @@ export interface VerificationCheck {
   details?: string;
 }
 
-export async function getVerificationReport(propertyId: number): Promise<VerificationReport> {
-  try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.getVerificationReport(propertyId);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Failed to fetch verification report');
-    }
-
-    const response = await apiClient.get<VerificationReport>(`/verification/${propertyId}`);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    throw new Error(response.error || 'Failed to fetch verification report');
-  } catch (error) {
-    console.error(`Error fetching verification report for property ${propertyId}:`, error);
-    throw error;
-  }
-}
-
-// ============ PAYMENT ENDPOINTS ============
-
 export interface PaymentMethod {
   id: string;
   type: 'mpesa' | 'bank' | 'card';
@@ -366,21 +82,222 @@ export interface PaymentMethod {
   lastUsed?: string;
 }
 
-export async function getPaymentMethods(userId: number): Promise<PaymentMethod[]> {
+export interface SearchResult {
+  type: 'property' | 'agent' | 'service_provider';
+  id: number;
+  title: string;
+  description?: string;
+  rating?: number;
+}
+
+export interface DashboardStats {
+  totalViews?: number;
+  totalApplications?: number;
+  totalOffers?: number;
+  activeListings?: number;
+  monthlyEarnings?: number;
+  completedJobs?: number;
+}
+
+interface LoginCredentials {
+  email: string;
+  password: string;
+}
+
+interface SignupPayload {
+  email: string;
+  password: string;
+  name: string;
+  userType: User['userType'];
+}
+
+function getErrorMessage(error: ClientApiResponse['error'], fallback: string): string {
+  if (!error) {
+    return fallback;
+  }
+
+  if (typeof error === 'string') {
+    return error;
+  }
+
+  return error.message || fallback;
+}
+
+function requireData<T>(response: ClientApiResponse<T>, fallback: string): T {
+  if (response.success && response.data !== undefined) {
+    return response.data;
+  }
+
+  throw new Error(getErrorMessage(response.error, fallback));
+}
+
+function buildQuery(filters: Record<string, string | number | undefined>): string {
+  const query = new URLSearchParams();
+
+  Object.entries(filters).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      query.append(key, String(value));
+    }
+  });
+
+  const queryString = query.toString();
+  return queryString ? `?${queryString}` : '';
+}
+
+export async function getProperties(filters?: {
+  location?: string;
+  minPrice?: number;
+  maxPrice?: number;
+  beds?: number;
+  type?: string;
+}): Promise<Property[]> {
   try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.getPaymentMethods(userId);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Failed to fetch payment methods');
+    const query = buildQuery({
+      location: filters?.location,
+      minPrice: filters?.minPrice,
+      maxPrice: filters?.maxPrice,
+      beds: filters?.beds,
+      type: filters?.type,
+    });
+
+    const response = await apiClient.get<Property[]>(`/properties${query}`);
+    return requireData(response, 'Failed to fetch properties');
+  } catch (error) {
+    console.error('Error fetching properties:', error);
+    throw error;
+  }
+}
+
+export async function getPropertyById(id: number): Promise<Property | null> {
+  try {
+    const response = await apiClient.get<Property>(`/properties/${id}`);
+
+    if (response.status === 404) {
+      return null;
     }
 
-    const response = await apiClient.get<PaymentMethod[]>(`/users/${userId}/payment-methods`);
-    if (response.success && response.data) {
-      return response.data;
+    return requireData(response, 'Failed to fetch property');
+  } catch (error) {
+    console.error(`Error fetching property ${id}:`, error);
+    throw error;
+  }
+}
+
+export async function getOffers(buyerId: number): Promise<Offer[]> {
+  try {
+    const response = await apiClient.get<Offer[]>(`/offers${buildQuery({ buyerId })}`);
+    return requireData(response, 'Failed to fetch offers');
+  } catch (error) {
+    console.error('Error fetching offers:', error);
+    throw error;
+  }
+}
+
+export async function createOffer(offer: Omit<Offer, 'id' | 'createdAt'>): Promise<Offer> {
+  try {
+    const response = await apiClient.post<Offer>('/offers', offer);
+    return requireData(response, 'Failed to create offer');
+  } catch (error) {
+    console.error('Error creating offer:', error);
+    throw error;
+  }
+}
+
+export async function updateOfferStatus(offerId: number, status: Offer['status']): Promise<Offer | null> {
+  try {
+    const response = await apiClient.patch<Offer>(`/offers/${offerId}`, { status });
+
+    if (response.status === 404) {
+      return null;
     }
-    throw new Error(response.error || 'Failed to fetch payment methods');
+
+    return requireData(response, 'Failed to update offer');
+  } catch (error) {
+    console.error(`Error updating offer ${offerId}:`, error);
+    throw error;
+  }
+}
+
+export async function getUserProfile(userId: number): Promise<User | null> {
+  try {
+    const response = await apiClient.get<User>(`/users/${userId}`);
+
+    if (response.status === 404) {
+      return null;
+    }
+
+    return requireData(response, 'Failed to fetch user profile');
+  } catch (error) {
+    console.error(`Error fetching user profile ${userId}:`, error);
+    throw error;
+  }
+}
+
+export async function updateUserProfile(userId: number, updates: Partial<User>): Promise<User | null> {
+  try {
+    const response = await apiClient.put<User>(`/users/${userId}`, updates as Record<string, unknown>);
+
+    if (response.status === 404) {
+      return null;
+    }
+
+    return requireData(response, 'Failed to update user profile');
+  } catch (error) {
+    console.error(`Error updating user profile ${userId}:`, error);
+    throw error;
+  }
+}
+
+export async function getJobs(serviceProviderId?: number, clientId?: number): Promise<Job[]> {
+  try {
+    const query = buildQuery({ serviceProviderId, clientId });
+    const response = await apiClient.get<Job[]>(`/jobs${query}`);
+    return requireData(response, 'Failed to fetch jobs');
+  } catch (error) {
+    console.error('Error fetching jobs:', error);
+    throw error;
+  }
+}
+
+export async function createJob(job: Omit<Job, 'id'>): Promise<Job> {
+  try {
+    const response = await apiClient.post<Job>('/jobs', job as Record<string, unknown>);
+    return requireData(response, 'Failed to create job');
+  } catch (error) {
+    console.error('Error creating job:', error);
+    throw error;
+  }
+}
+
+export async function updateJobStatus(jobId: number, status: Job['status']): Promise<Job | null> {
+  try {
+    const response = await apiClient.patch<Job>(`/jobs/${jobId}`, { status });
+
+    if (response.status === 404) {
+      return null;
+    }
+
+    return requireData(response, 'Failed to update job');
+  } catch (error) {
+    console.error(`Error updating job ${jobId}:`, error);
+    throw error;
+  }
+}
+
+export async function getVerificationReport(propertyId: number): Promise<VerificationReport> {
+  try {
+    const response = await apiClient.get<VerificationReport>(`/verification/${propertyId}`);
+    return requireData(response, 'Failed to fetch verification report');
+  } catch (error) {
+    console.error(`Error fetching verification report for property ${propertyId}:`, error);
+    throw error;
+  }
+}
+
+export async function getPaymentMethods(userId: number): Promise<PaymentMethod[]> {
+  try {
+    const response = await apiClient.get<PaymentMethod[]>(`/users/${userId}/payment-methods`);
+    return requireData(response, 'Failed to fetch payment methods');
   } catch (error) {
     console.error('Error fetching payment methods:', error);
     throw error;
@@ -398,153 +315,131 @@ export async function processPayment(
   timestamp: string;
 }> {
   try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.processPayment(amount, paymentMethodId, description);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Payment failed');
-    }
-
-    interface PaymentResponse {
+    const response = await apiClient.post<{
       transactionId: string;
       status: 'pending' | 'completed' | 'failed';
       amount: number;
       timestamp: string;
-    }
-
-    const response = await apiClient.post<PaymentResponse>('/payments', {
+    }>('/payments', {
       amount,
       paymentMethodId,
       description,
     });
-    if (response.success && response.data) {
-      return response.data;
-    }
-    throw new Error(response.error || 'Payment failed');
+
+    return requireData(response, 'Payment failed');
   } catch (error) {
     console.error('Error processing payment:', error);
     throw error;
   }
 }
 
-// ============ SEARCH & DISCOVERY ENDPOINTS ============
-
-export interface SearchResult {
-  type: 'property' | 'agent' | 'service_provider';
-  id: number;
-  title: string;
-  description?: string;
-  rating?: number;
-}
-
 export async function search(query: string): Promise<SearchResult[]> {
   try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.search(query);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Search failed');
-    }
-
-    const response = await apiClient.get<SearchResult[]>(`/search?q=${encodeURIComponent(query)}`);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    throw new Error(response.error || 'Search failed');
+    const response = await apiClient.get<SearchResult[]>(`/search${buildQuery({ q: query })}`);
+    return requireData(response, 'Search failed');
   } catch (error) {
     console.error('Error searching:', error);
     throw error;
   }
 }
 
-// ============ AUTHENTICATION ENDPOINTS ============
-
-export async function login(credentials: {
-  email: string;
-  password: string;
-}): Promise<{ token: string; user: User }> {
+export function login(email: string, password: string): Promise<{ token: string; user: User }>;
+export function login(credentials: LoginCredentials): Promise<{ token: string; user: User }>;
+export async function login(
+  emailOrCredentials: string | LoginCredentials,
+  password?: string
+): Promise<{ token: string; user: User }> {
   try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.login(credentials);
-      if (response.success && response.data) {
-        const { token, user } = response.data;
-        setAuthToken(token);
-        return { token, user };
-      }
-      throw new Error(response.error || 'Login failed');
+    const payload: LoginCredentials =
+      typeof emailOrCredentials === 'string'
+        ? { email: emailOrCredentials, password: password || '' }
+        : emailOrCredentials;
+
+    if (!payload.email || !payload.password) {
+      throw new Error('Email and password are required');
     }
 
-    const response = await apiClient.post<{ token: string; user: User }>('/auth/login', credentials);
-    if (response.success && response.data) {
-      const { token, user } = response.data;
-      setAuthToken(token);
-      return { token, user };
-    }
-    throw new Error(response.error || 'Login failed');
+    const response = await apiClient.post<{ token: string; user: User }>(
+      '/auth/login',
+      payload as unknown as Record<string, unknown>
+    );
+
+    const result = requireData(response, 'Login failed');
+    setAuthToken(result.token);
+    return result;
   } catch (error) {
     console.error('Error logging in:', error);
     throw error;
   }
 }
 
-export async function signup(data: {
-  email: string;
-  password: string;
-  name: string;
-  userType: string;
-}): Promise<{ token: string; user: User }> {
+export function signup(email: string, password: string, userType: User['userType'], name?: string): Promise<{ token: string; user: User }>;
+export function signup(data: SignupPayload): Promise<{ token: string; user: User }>;
+export async function signup(
+  emailOrPayload: string | SignupPayload,
+  password?: string,
+  userType?: User['userType'],
+  name?: string
+): Promise<{ token: string; user: User }> {
   try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.signup(data);
-      if (response.success && response.data) {
-        const { token, user } = response.data;
-        setAuthToken(token);
-        return { token, user };
-      }
-      throw new Error(response.error || 'Signup failed');
+    const payload: SignupPayload =
+      typeof emailOrPayload === 'string'
+        ? {
+            email: emailOrPayload,
+            password: password || '',
+            userType: userType || 'buyer',
+            name: name || emailOrPayload.split('@')[0],
+          }
+        : emailOrPayload;
+
+    if (!payload.email || !payload.password || !payload.userType || !payload.name) {
+      throw new Error('Signup requires email, password, name, and user type');
     }
 
-    const response = await apiClient.post<{ token: string; user: User }>('/auth/signup', data);
-    if (response.success && response.data) {
-      const { token, user } = response.data;
-      setAuthToken(token);
-      return { token, user };
-    }
-    throw new Error(response.error || 'Signup failed');
+    const response = await apiClient.post<{ token: string; user: User }>(
+      '/auth/signup',
+      payload as unknown as Record<string, unknown>
+    );
+
+    const result = requireData(response, 'Signup failed');
+    setAuthToken(result.token);
+    return result;
   } catch (error) {
     console.error('Error signing up:', error);
     throw error;
   }
 }
 
-// ============ ANALYTICS ENDPOINTS ============
+export async function getCurrentUser(): Promise<User | null> {
+  try {
+    const response = await apiClient.get<User>('/auth/me');
 
-export interface DashboardStats {
-  totalViews?: number;
-  totalApplications?: number;
-  totalOffers?: number;
-  activeListings?: number;
-  monthlyEarnings?: number;
-  completedJobs?: number;
+    if (response.status === 401) {
+      clearAuthToken();
+      return null;
+    }
+
+    return requireData(response, 'Failed to fetch current user');
+  } catch (error) {
+    console.error('Error fetching current user:', error);
+    return null;
+  }
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await apiClient.post('/auth/logout', {});
+  } catch (error) {
+    console.warn('Logout endpoint failed, clearing token locally:', error);
+  } finally {
+    clearAuthToken();
+  }
 }
 
 export async function getDashboardStats(userType: string): Promise<DashboardStats> {
   try {
-    if (USE_MOCK_API) {
-      const response = await MockAPI.getDashboardStats(userType);
-      if (response.success && response.data) {
-        return response.data;
-      }
-      throw new Error(response.error || 'Failed to fetch dashboard stats');
-    }
-
-    const response = await apiClient.get<DashboardStats>(`/analytics/dashboard?userType=${userType}`);
-    if (response.success && response.data) {
-      return response.data;
-    }
-    throw new Error(response.error || 'Failed to fetch dashboard stats');
+    const response = await apiClient.get<DashboardStats>(`/analytics/dashboard${buildQuery({ userType })}`);
+    return requireData(response, 'Failed to fetch dashboard stats');
   } catch (error) {
     console.error('Error fetching dashboard stats:', error);
     throw error;
@@ -552,38 +447,23 @@ export async function getDashboardStats(userType: string): Promise<DashboardStat
 }
 
 export default {
-  // Properties
   getProperties,
   getPropertyById,
-
-  // Offers
   getOffers,
   createOffer,
   updateOfferStatus,
-
-  // Users
   getUserProfile,
   updateUserProfile,
-
-  // Jobs
   getJobs,
   createJob,
   updateJobStatus,
-
-  // Verification
   getVerificationReport,
-
-  // Payments
   getPaymentMethods,
   processPayment,
-
-  // Search
   search,
-
-  // Auth
   login,
   signup,
-
-  // Analytics
+  getCurrentUser,
+  logout,
   getDashboardStats,
 };
